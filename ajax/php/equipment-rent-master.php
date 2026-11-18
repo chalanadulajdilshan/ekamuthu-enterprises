@@ -1791,8 +1791,9 @@ if (isset($_POST['filter_equipment'])) {
     $sql = "SELECT e.*, ec.name as category_name,
             (SELECT COUNT(*) FROM sub_equipment se WHERE se.equipment_id = e.id) as total_sub,
             (SELECT COUNT(*) FROM sub_equipment se WHERE se.equipment_id = e.id AND se.rental_status = 'available') as available_sub,
-            (SELECT COALESCE(SUM(quantity), 0) FROM equipment_rent_items eri WHERE eri.equipment_id = e.id AND eri.status = 'rented') as rented_qty
-            FROM equipment e 
+            (SELECT COALESCE(SUM(quantity), 0) FROM equipment_rent_items eri WHERE eri.equipment_id = e.id AND eri.status = 'rented') as rented_qty,
+            (SELECT COALESCE(SUM(se.qty), 0) - COALESCE(SUM(se.rented_qty), 0) FROM sub_equipment se WHERE se.equipment_id = e.id) as bulk_available
+            FROM equipment e
             LEFT JOIN equipment_category ec ON e.category = ec.id
             $where ORDER BY e.item_name ASC LIMIT $start, $length";
     $dataQuery = $db->readQuery($sql);
@@ -1804,8 +1805,11 @@ if (isset($_POST['filter_equipment'])) {
         $categoryLabel = $row['category_name'] ?: ($row['category'] ?: '-');
 
         $statusLabel = '';
-        // Calculate global available for badge
-        $globalAvailable = SubEquipment::getGlobalAvailableStock($row['id'], $row['no_sub_items'] == 1);
+        // Global available (same logic as SubEquipment::getGlobalAvailableStock,
+        // but taken from the main query to avoid extra per-row queries)
+        $globalAvailable = $row['no_sub_items'] == 1
+            ? (float) $row['bulk_available']
+            : (float) $row['available_sub'];
         
         $statusLabel = '';
         if ($row['no_sub_items'] == 1) {
@@ -1832,7 +1836,7 @@ if (isset($_POST['filter_equipment'])) {
             "total_sub" => $row['total_sub'],
 
             "available_sub" => $row['available_sub'],
-            "global_available_qty" => SubEquipment::getGlobalAvailableStock($row['id'], $row['no_sub_items'] == 1),
+            "global_available_qty" => $globalAvailable,
             "rented_qty" => $row['rented_qty'],
             "rent_one_day" => $row['rent_one_day'],
             "deposit_one_day" => $row['deposit_one_day'],

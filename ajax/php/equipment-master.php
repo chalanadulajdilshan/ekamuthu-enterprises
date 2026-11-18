@@ -228,58 +228,57 @@ if (isset($_POST['filter'])) {
     $filteredQuery = $db->readQuery($filteredSql);
     $filteredData = mysqli_fetch_assoc($filteredQuery)['filtered'];
 
-    // Paginated or full query
+    // Paginated or full query.
+    // Category / department lookups are done with correlated sub-queries in the
+    // same statement (instead of 2-3 extra queries per row) so large lists load fast.
     $limitClause = $hasPaging ? "LIMIT $start, $length" : "";
-    $sql = "SELECT * FROM equipment $where ORDER BY id DESC $limitClause";
+    $deptFilterId = (int) $department_id;
+    $useDeptStock = $no_sub_only && $department_id !== 'all';
+
+    $extraCols = "(SELECT ec.name FROM equipment_category ec WHERE ec.id = equipment.category LIMIT 1) AS _category_name";
+    if ($useDeptStock) {
+        $extraCols .= ",
+            (SELECT dm.name FROM sub_equipment se JOIN department_master dm ON se.department_id = dm.id
+             WHERE se.equipment_id = equipment.id AND se.department_id = $deptFilterId ORDER BY se.id LIMIT 1) AS _dept_stock_name,
+            (SELECT se.qty FROM sub_equipment se JOIN department_master dm ON se.department_id = dm.id
+             WHERE se.equipment_id = equipment.id AND se.department_id = $deptFilterId ORDER BY se.id LIMIT 1) AS _dept_stock_qty,
+            (SELECT COUNT(*) FROM sub_equipment se JOIN department_master dm ON se.department_id = dm.id
+             WHERE se.equipment_id = equipment.id AND se.department_id = $deptFilterId) AS _dept_stock_found";
+    } else {
+        $extraCols .= ",
+            (SELECT GROUP_CONCAT(DISTINCT dm.name SEPARATOR '<br>') FROM sub_equipment se
+             JOIN department_master dm ON se.department_id = dm.id
+             WHERE se.equipment_id = equipment.id) AS _sub_dept_names,
+            (SELECT dm.name FROM department_master dm WHERE dm.id = equipment.department_id LIMIT 1) AS _dept_name";
+    }
+
+    $sql = "SELECT equipment.*, $extraCols FROM equipment $where ORDER BY id DESC $limitClause";
     $dataQuery = $db->readQuery($sql);
 
     $data = [];
     $key = 1;
 
     while ($row = mysqli_fetch_assoc($dataQuery)) {
-        // Get category name from equipment_category table
+        // Category name (fallback to raw value)
         $categoryLabel = $row['category'];
-        if (!empty($row['category'])) {
-            $catQuery = "SELECT name FROM equipment_category WHERE id = " . (int) $row['category'];
-            $catResult = $db->readQuery($catQuery);
-            if ($catResult && $catRow = mysqli_fetch_assoc($catResult)) {
-                $categoryLabel = $catRow['name'];
-            }
+        if (!empty($row['category']) && $row['_category_name'] !== null) {
+            $categoryLabel = $row['_category_name'];
         }
 
-        // Get department name and customized quantity
+        // Department name and customized quantity
         $departmentName = '-';
         $itemQuantity = $row['quantity'];
 
-        if ($no_sub_only && $department_id !== 'all') {
-            // For no_sub items filtered by department, fetch that department's specific stock from sub_equipment
-            $subDeptQuery = "SELECT dm.name, se.qty FROM sub_equipment se
-                             JOIN department_master dm ON se.department_id = dm.id
-                             WHERE se.equipment_id = " . (int)$row['id'] . " AND se.department_id = " . (int)$department_id;
-            $subDeptResult = $db->readQuery($subDeptQuery);
-            if ($subDeptResult && $subDeptRow = mysqli_fetch_assoc($subDeptResult)) {
-                $departmentName = $subDeptRow['name'];
-                $itemQuantity = $subDeptRow['qty'];
+        if ($useDeptStock) {
+            if ((int) $row['_dept_stock_found'] > 0) {
+                $departmentName = $row['_dept_stock_name'];
+                $itemQuantity = $row['_dept_stock_qty'];
             }
         } else {
-            $subDeptQuery = "SELECT DISTINCT dm.name FROM sub_equipment se
-                             JOIN department_master dm ON se.department_id = dm.id
-                             WHERE se.equipment_id = " . (int)$row['id'];
-            $subDeptResult = $db->readQuery($subDeptQuery);
-            $deptNames = [];
-            if ($subDeptResult) {
-                while ($subDeptRow = mysqli_fetch_assoc($subDeptResult)) {
-                    $deptNames[] = $subDeptRow['name'];
-                }
-            }
-            if (count($deptNames) > 0) {
-                $departmentName = implode('<br>', $deptNames);
-            } elseif (!empty($row['department_id'])) {
-                $deptQuery = "SELECT name FROM department_master WHERE id = " . (int) $row['department_id'];
-                $deptResult = $db->readQuery($deptQuery);
-                if ($deptResult && $deptRow = mysqli_fetch_assoc($deptResult)) {
-                    $departmentName = $deptRow['name'];
-                }
+            if (!empty($row['_sub_dept_names'])) {
+                $departmentName = $row['_sub_dept_names'];
+            } elseif (!empty($row['department_id']) && $row['_dept_name'] !== null) {
+                $departmentName = $row['_dept_name'];
             }
         }
 

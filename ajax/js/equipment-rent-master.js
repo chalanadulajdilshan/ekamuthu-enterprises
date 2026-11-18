@@ -1912,8 +1912,10 @@ jQuery(document).ready(function () {
   });
 
   function loadEquipmentTable() {
+    // Reuse the existing table (just refresh data) instead of rebuilding it
     if ($.fn.DataTable.isDataTable("#equipmentSelectTable")) {
-      $("#equipmentSelectTable").DataTable().destroy();
+      $("#equipmentSelectTable").DataTable().ajax.reload(null, false);
+      return;
     }
 
     var equipmentTable = $("#equipmentSelectTable").DataTable({
@@ -1970,6 +1972,8 @@ jQuery(document).ready(function () {
       ],
       order: [[3, "asc"]],
       pageLength: 50,
+      searchDelay: 400,
+      deferRender: true,
     });
 
     // Function to format expandable row details

@@ -186,7 +186,7 @@ jQuery(document).ready(function () {
       var $tr = $(
         `<tr data-id="${row.id || ""}" data-code="${row.code || ""}" data-item_name="${row.item_name || ""}" data-category="${row.category || ""}" data-department_id="${row.department_id || ""}" data-serial_number="${row.serial_number || ""}" data-damage="${row.damage || ""}" data-size="${row.size || ""}" data-rent_one_day="${row.rent_one_day || "0"}" data-deposit_one_day="${row.deposit_one_day || "0"}" data-rent_one_month="${row.rent_one_month || "0"}" data-value="${row.value || "0"}" data-quantity="${row.quantity || "0"}" data-no_sub_items="${row.no_sub_items || 0}" data-change_value="${row.change_value || 0}" data-is_fixed_rate="${row.is_fixed_rate || 0}" data-remark="${row.remark || ""}" data-image_name="${row.image_name || ""}">
               <td>${row.key || ""}</td>
-              <td><img src="${imgSrc}" alt="Img" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px;"></td>
+              <td><img src="${imgSrc}" alt="Img" loading="lazy" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px;"></td>
               <td>${row.code || ""}</td>
               <td>${detailsHtml}</td>
             </tr>`,
@@ -237,8 +237,36 @@ jQuery(document).ready(function () {
       });
   }
 
+  var equipmentTableXhr = null;
+  var equipmentSearchTimer = null;
+
+  // Search filter by ID, code, or item name (debounced, renders all matches)
+  $("#equipmentSearch")
+    .off("input")
+    .on("input", function () {
+      var val = $(this).val();
+      clearTimeout(equipmentSearchTimer);
+      equipmentSearchTimer = setTimeout(function () {
+        renderEquipmentRows(val);
+      }, 200);
+    });
+
   function loadEquipmentTable() {
-    $.ajax({
+    // Show cached rows instantly on re-open; otherwise show a loading row
+    if (equipmentRowsCache.length) {
+      renderEquipmentRows($("#equipmentSearch").val());
+    } else {
+      $("#equipmentTable tbody").html(
+        '<tr><td colspan="4" class="text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading equipment...</td></tr>',
+      );
+    }
+
+    // Abort a previous in-flight request (e.g. modal opened twice quickly)
+    if (equipmentTableXhr && equipmentTableXhr.readyState !== 4) {
+      equipmentTableXhr.abort();
+    }
+
+    equipmentTableXhr = $.ajax({
       url: "ajax/php/equipment-master.php",
       type: "POST",
       dataType: "JSON",
@@ -246,17 +274,11 @@ jQuery(document).ready(function () {
       success: function (res) {
         equipmentRowsCache = Array.isArray(res.data) ? res.data : [];
 
-        // initial render (shows 5 rows)
-        renderEquipmentRows("");
-
-        // Search filter by ID, code, or item name (renders all matches)
-        $("#equipmentSearch")
-          .off("input")
-          .on("input", function () {
-            renderEquipmentRows($(this).val());
-          });
+        // Render with the current search text (no search = first 5 rows)
+        renderEquipmentRows($("#equipmentSearch").val());
       },
-      error: function (xhr) {
+      error: function (xhr, status) {
+        if (status === "abort") return;
         console.error("Server Error Response:", xhr.responseText);
         $("#equipmentTable tbody").empty().append(
           '<tr><td colspan="4" class="text-center text-danger">Failed to load equipment list</td></tr>',
