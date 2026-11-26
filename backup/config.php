@@ -31,4 +31,9 @@ return [
     // false = only store the .sql.gz files on the cloud server
     'import_to_cloud_db' => false,
     'cloud_keep'  => 168,  // number of backup files to keep on the cloud server (7 days)
+
+    // ---------- Changed-rows sync (sync-upload.php -> sync-receive.php) ----------
+    // Sends only inserted / updated / deleted local rows to the live DB (never a full replace)
+    'sync_url'     => 'https://ekamuthu-enterprises.sourcecode.lk/backup/sync-receive.php',
+    'sync_enabled' => true,   // false = sync-receive.php rejects every sync
 ];
