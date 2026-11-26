@@ -6,6 +6,7 @@
     <a href="{{ route('categories.index') }}" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i></a>
     <h2>Sub Categories</h2>
     <div class="spacer"></div>
+    <input class="input" id="subSearch" type="search" placeholder="Search name, code or category..." style="min-width:240px" autocomplete="off">
     <form method="get" style="display:inline">
         <select class="input" name="category" onchange="this.form.submit()">
             <option value="">All categories</option>
@@ -19,10 +20,10 @@
 
 <div class="card">
     <table class="table">
-        <thead><tr><th>Category</th><th>Code</th><th>Name</th><th class="num">Products</th><th>Status</th><th></th></tr></thead>
-        <tbody>
+        <thead><tr><th>Category</th><th>Code</th><th>Name</th><th class="num">Items</th><th>Status</th><th></th></tr></thead>
+        <tbody id="subRows">
         @forelse ($subs as $s)
-            <tr>
+            <tr data-text="{{ strtolower($s->name.' '.$s->code.' '.$s->category->name.' '.$s->category->code) }}">
                 <td>{{ $s->category->name }} <span class="muted">({{ $s->category->code }})</span></td>
                 <td><code>{{ $s->code }}</code></td>
                 <td><b>{{ $s->name }}</b></td>
@@ -39,9 +40,22 @@
         @empty
             <tr><td colspan="6" class="muted" style="text-align:center;padding:24px">No sub categories yet.</td></tr>
         @endforelse
+            <tr id="subNone" style="display:none"><td colspan="6" class="muted" style="text-align:center;padding:24px">No matching sub categories.</td></tr>
         </tbody>
     </table>
 </div>
+<script>
+(() => {
+    const box = document.getElementById('subSearch'), rows = document.querySelectorAll('#subRows tr[data-text]'), none = document.getElementById('subNone');
+    box.addEventListener('input', () => {
+        const q = box.value.trim().toLowerCase();
+        let shown = 0;
+        rows.forEach(r => { const hit = !q || r.dataset.text.includes(q); r.style.display = hit ? '' : 'none'; shown += hit; });
+        none.style.display = shown || !rows.length ? 'none' : '';
+    });
+    box.addEventListener('keydown', e => { if (e.key === 'Escape') { box.value = ''; box.dispatchEvent(new Event('input')); } });
+})();
+</script>
 
 @foreach (['mNew' => ['New Sub Category', route('sub-categories.store'), 'POST'], 'mEdit' => ['Edit Sub Category', '', 'PUT']] as $id => [$title, $action, $verb])
 <div class="modal-bg" id="{{ $id }}">

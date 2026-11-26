@@ -35,7 +35,7 @@ class BrandController extends Controller
     public function destroy(Brand $brand)
     {
         if ($brand->products()->exists()) {
-            return back()->withErrors(['brand' => 'Brand has products – move them first or deactivate it.']);
+            return back()->withErrors(['brand' => 'Brand has items – move them first or deactivate it.']);
         }
         $brand->delete();
 

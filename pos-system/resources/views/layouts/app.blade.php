@@ -24,7 +24,7 @@
         <nav class="nav">
             <a href="{{ route('pos') }}" class="{{ request()->routeIs('pos') ? 'active' : '' }}"><i class="fa-solid fa-cart-shopping"></i><span>POS (Sales)</span></a>
             @if ($u->isAdmin())
-                <a href="{{ route('products.index') }}" class="{{ request()->routeIs('products.*', 'categories.*', 'sub-categories.*', 'brands.*') ? 'active' : '' }}"><i class="fa-solid fa-boxes-stacked"></i><span>Products</span></a>
+                <a href="{{ route('products.index') }}" class="{{ request()->routeIs('products.*', 'categories.*', 'sub-categories.*', 'brands.*') ? 'active' : '' }}"><i class="fa-solid fa-boxes-stacked"></i><span>Item Master</span></a>
                 <a href="{{ route('inventory.index') }}" class="{{ request()->routeIs('inventory.*') ? 'active' : '' }}"><i class="fa-solid fa-warehouse"></i><span>Inventory</span></a>
                 <a href="{{ route('purchases.index') }}" class="{{ request()->routeIs('purchases.*') ? 'active' : '' }}"><i class="fa-solid fa-truck-ramp-box"></i><span>Purchases</span></a>
             @endif

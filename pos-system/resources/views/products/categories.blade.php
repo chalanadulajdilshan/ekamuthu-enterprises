@@ -6,6 +6,7 @@
     <a href="{{ route('products.index') }}" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i></a>
     <h2>Categories</h2>
     <div class="spacer"></div>
+    <input class="input" id="catSearch" type="search" placeholder="Search name or code..." style="min-width:220px" autocomplete="off">
     <a href="{{ route('sub-categories.index') }}" class="btn"><i class="fa-solid fa-sitemap"></i> Sub Categories</a>
     <a href="{{ route('brands.index') }}" class="btn"><i class="fa-solid fa-copyright"></i> Brands</a>
     <button class="btn btn-primary" data-open="mNew"><i class="fa-solid fa-plus"></i> New Category</button>
@@ -13,10 +14,10 @@
 
 <div class="card">
     <table class="table">
-        <thead><tr><th>Icon</th><th>Code</th><th>Name</th><th class="num">Order</th><th class="num">Sub cats</th><th class="num">Products</th><th>Status</th><th></th></tr></thead>
-        <tbody>
+        <thead><tr><th>Icon</th><th>Code</th><th>Name</th><th class="num">Order</th><th class="num">Sub cats</th><th class="num">Items</th><th>Status</th><th></th></tr></thead>
+        <tbody id="catRows">
         @foreach ($categories as $c)
-            <tr>
+            <tr data-text="{{ strtolower($c->name.' '.$c->code) }}">
                 <td><i class="fa-solid {{ $c->icon }}" style="font-size:20px;color:var(--navy-700)"></i></td>
                 <td><code>{{ $c->code }}</code></td>
                 <td><b>{{ $c->name }}</b></td>
@@ -33,9 +34,22 @@
                 </td>
             </tr>
         @endforeach
+            <tr id="catNone" style="display:none"><td colspan="8" class="muted" style="text-align:center;padding:24px">No matching categories.</td></tr>
         </tbody>
     </table>
 </div>
+<script>
+(() => {
+    const box = document.getElementById('catSearch'), rows = document.querySelectorAll('#catRows tr[data-text]'), none = document.getElementById('catNone');
+    box.addEventListener('input', () => {
+        const q = box.value.trim().toLowerCase();
+        let shown = 0;
+        rows.forEach(r => { const hit = !q || r.dataset.text.includes(q); r.style.display = hit ? '' : 'none'; shown += hit; });
+        none.style.display = shown ? 'none' : '';
+    });
+    box.addEventListener('keydown', e => { if (e.key === 'Escape') { box.value = ''; box.dispatchEvent(new Event('input')); } });
+})();
+</script>
 
 @foreach (['mNew' => ['New Category', route('categories.store'), 'POST'], 'mEdit' => ['Edit Category', '', 'PUT']] as $id => [$title, $action, $verb])
 <div class="modal-bg" id="{{ $id }}">

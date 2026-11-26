@@ -33,7 +33,7 @@ class CategoryController extends Controller
     public function destroy(Category $category)
     {
         if ($category->products()->exists() || $category->subCategories()->exists()) {
-            return back()->withErrors(['category' => 'Category has products or sub categories – move them first or deactivate it.']);
+            return back()->withErrors(['category' => 'Category has items or sub categories – move them first or deactivate it.']);
         }
         $category->delete();
 

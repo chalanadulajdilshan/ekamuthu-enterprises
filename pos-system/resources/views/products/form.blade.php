@@ -1,10 +1,10 @@
 @extends('layouts.app')
-@section('title', $product->exists ? 'Edit Product' : 'New Product')
+@section('title', $product->exists ? 'Edit Item' : 'New Item')
 
 @section('content')
 <div class="page-head">
     <a href="{{ route('products.index') }}" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i></a>
-    <h2>{{ $product->exists ? 'Edit: '.$product->name : 'New Product' }}</h2>
+    <h2>{{ $product->exists ? 'Edit: '.$product->name : 'New Item' }}</h2>
 </div>
 
 <form class="card card-pad" method="post" enctype="multipart/form-data" id="productForm"
@@ -45,7 +45,7 @@
     {{-- 2. Code / barcode / unit --}}
     <div class="grid-3">
         <div class="field">
-            <label class="lbl">Product code *
+            <label class="lbl">Item code *
                 <label class="check" style="float:right;font-weight:normal">
                     <input type="checkbox" name="auto_code" value="1" id="fAuto" @checked(old('auto_code', ! $product->exists))> Auto
                 </label>
@@ -92,7 +92,7 @@
         <label class="check"><input type="checkbox" name="is_active" value="1" @checked(old('is_active', $product->is_active))> Active (available for sale)</label>
     </div>
 
-    <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Product</button>
+    <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Item</button>
 </form>
 
 {{-- Quick add sub category / brand without leaving the form --}}

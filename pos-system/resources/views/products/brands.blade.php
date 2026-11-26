@@ -11,7 +11,7 @@
 
 <div class="card">
     <table class="table">
-        <thead><tr><th>Code</th><th>Name</th><th class="num">Products</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th class="num">Items</th><th>Status</th><th></th></tr></thead>
         <tbody>
         @forelse ($brands as $b)
             <tr>

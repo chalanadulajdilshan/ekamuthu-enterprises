@@ -1,14 +1,14 @@
 @extends('layouts.app')
-@section('title', 'Products')
+@section('title', 'Item Master')
 
 @section('content')
 <div class="page-head">
-    <h2>Products</h2>
+    <h2>Item Master</h2>
     <div class="spacer"></div>
     <a href="{{ route('categories.index') }}" class="btn"><i class="fa-solid fa-tags"></i> Categories</a>
     <a href="{{ route('sub-categories.index') }}" class="btn"><i class="fa-solid fa-sitemap"></i> Sub Categories</a>
     <a href="{{ route('brands.index') }}" class="btn"><i class="fa-solid fa-copyright"></i> Brands</a>
-    <a href="{{ route('products.create') }}" class="btn btn-primary"><i class="fa-solid fa-plus"></i> New Product</a>
+    <a href="{{ route('products.create') }}" class="btn btn-primary"><i class="fa-solid fa-plus"></i> New Item</a>
 </div>
 
 <div class="card card-pad">
@@ -56,7 +56,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="11" class="empty">No products found.</td></tr>
+                <tr><td colspan="11" class="empty">No items found.</td></tr>
             @endforelse
             </tbody>
         </table>

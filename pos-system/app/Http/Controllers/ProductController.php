@@ -82,7 +82,7 @@ class ProductController extends Controller
             }
         });
 
-        return redirect()->route('products.index')->with('ok', 'Product created.');
+        return redirect()->route('products.index')->with('ok', 'Item created.');
     }
 
     public function edit(Product $product)
@@ -101,7 +101,7 @@ class ProductController extends Controller
         }
         $product->update($data);
 
-        return redirect()->route('products.index')->with('ok', 'Product updated.');
+        return redirect()->route('products.index')->with('ok', 'Item updated.');
     }
 
     public function destroy(Product $product)
@@ -112,7 +112,7 @@ class ProductController extends Controller
         if ($used) {
             $product->update(['is_active' => false]);
 
-            return back()->with('ok', 'Product has history, so it was deactivated instead of deleted.');
+            return back()->with('ok', 'Item has history, so it was deactivated instead of deleted.');
         }
 
         DB::transaction(function () use ($product) {
@@ -123,7 +123,7 @@ class ProductController extends Controller
             Storage::disk('public')->delete($product->image);
         }
 
-        return back()->with('ok', 'Product deleted.');
+        return back()->with('ok', 'Item deleted.');
     }
 
     /** Lightweight JSON search used by the purchase form. */

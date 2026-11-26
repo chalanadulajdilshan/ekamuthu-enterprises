@@ -49,7 +49,7 @@ class SubCategoryController extends Controller
     public function destroy(SubCategory $subCategory)
     {
         if ($subCategory->products()->exists()) {
-            return back()->withErrors(['sub_category' => 'Sub category has products – move them first or deactivate it.']);
+            return back()->withErrors(['sub_category' => 'Sub category has items – move them first or deactivate it.']);
         }
         $subCategory->delete();
 
