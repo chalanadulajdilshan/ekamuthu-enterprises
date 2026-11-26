@@ -1,5 +1,5 @@
 # Only the upload endpoints are reachable from the web
 Require all denied
-<FilesMatch "^(receive|sync-receive)\.php$">
+<FilesMatch "^(receive|sync-receive|sync-status)\.php$">
     Require all granted
 </FilesMatch>

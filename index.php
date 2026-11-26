@@ -275,6 +275,23 @@ $homeViewMode = $COMPANY_PROFILE_DETAILS->home_view_mode ?? 'both';
                     }
 
                     ?>
+                    <?php if (file_exists(__DIR__ . '/backup/storage/sync-state.dat')) { // only on the PC that runs the live sync ?>
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <div class="card" id="sync_status_card">
+                                <div class="card-header d-flex align-items-center justify-content-between">
+                                    <h5 class="card-title mb-0">Live Sync Status</h5>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="sync_status_check">
+                                        <i class="uil-sync me-1"></i> Check now
+                                    </button>
+                                </div>
+                                <div class="card-body" id="sync_status_body">
+                                    <span class="text-muted">Checking local and live data...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <?php } ?>
                     <?php if ($homeViewMode !== 'header') { ?>
                     <div class="row mb-4">
                         <div class="col-12">
@@ -398,6 +415,7 @@ $homeViewMode = $COMPANY_PROFILE_DETAILS->home_view_mode ?? 'both';
 
     <!-- Dashboard init -->
     <script src="assets/js/pages/dashboard.init.js"></script>
+    <script src="ajax/js/sync-status.js"></script>
 
 </body>
 

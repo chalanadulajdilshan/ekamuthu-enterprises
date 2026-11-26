@@ -8,9 +8,9 @@
 //   - row not in the saved state       -> insert  (never overwrites an existing live row; reported as conflict)
 //   - row in the state, hash differs   -> update  (upsert on live)
 //   - row in the state, gone locally   -> delete on live
-// The first run (no state file yet) only records the current local data and sends nothing,
-// so old local data never overwrites newer live data. A table seen for the first time is handled the same way.
-// Rows that exist only on live are never touched. Schema changes are not synced.
+// The first run (no state file yet) only records the current local data and sends nothing.
+// A table seen for the first time is handled the same way. Use the dashboard "Live Sync Status"
+// card to check that live matches local. Rows that exist only on live are never touched. Schema changes are not synced.
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -56,31 +56,8 @@ try {
 }
 
 // Base tables with a primary key (tables without one cannot be matched row by row, so they are skipped)
-$tables  = [];
-$skipped = [];
-$res = $con->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name");
-while ($r = $res->fetch_row()) {
-    $tables[$r[0]] = ['pk' => [], 'cols' => []];
-}
-$res = $con->query("SELECT table_name, column_name, column_key, extra FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position");
-while ($r = $res->fetch_row()) {
-    if (!isset($tables[$r[0]]) || stripos($r[3], 'GENERATED') !== false) {
-        continue;
-    }
-    $tables[$r[0]]['cols'][] = $r[1];
-}
-$res = $con->query("SELECT table_name, column_name FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND constraint_name = 'PRIMARY' ORDER BY table_name, ordinal_position");
-while ($r = $res->fetch_row()) {
-    if (isset($tables[$r[0]])) {
-        $tables[$r[0]]['pk'][] = $r[1];
-    }
-}
-foreach ($tables as $name => $t) {
-    if (!$t['pk']) {
-        $skipped[] = $name;
-        unset($tables[$name]);
-    }
-}
+require __DIR__ . '/sync-lib.php';
+list($tables, $skipped) = syncTables($con);
 
 $firstRun = !file_exists($stateFile);
 $oldState = $firstRun ? [] : unserialize(gzdecode(file_get_contents($stateFile)), ['allowed_classes' => false]);
@@ -168,14 +145,15 @@ if (!$changes) {
 }
 
 // Send the changes; the state only moves forward once the live server has applied them
-$payload = gzencode(serialize($changes), 6);
+$payloadFile = $dir . '/sync-payload.bin';
+file_put_contents($payloadFile, gzencode(serialize($changes), 6));
 $ch = curl_init($config['sync_url']);
 curl_setopt_array($ch, [
     CURLOPT_POST           => true,
     CURLOPT_POSTFIELDS     => [
         'token'  => $config['token'],
-        'sha256' => hash('sha256', $payload),
-        'file'   => new CURLStringFile($payload, 'changes.bin', 'application/octet-stream'),
+        'sha256' => hash_file('sha256', $payloadFile),
+        'file'   => new CURLFile($payloadFile, 'application/octet-stream', 'changes.bin'),
     ],
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_CONNECTTIMEOUT => 30,
