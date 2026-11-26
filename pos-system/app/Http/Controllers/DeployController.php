@@ -25,7 +25,7 @@ class DeployController extends Controller
     private const POS_TABLES = [
         'supplier_payments', 'customer_payments', 'stock_movements', 'purchase_items', 'purchases',
         'held_sales', 'sale_items', 'sales', 'suppliers', 'customers', 'product_stocks', 'products',
-        'categories', 'doc_sequences', 'settings', 'branches',
+        'sub_categories', 'brands', 'categories', 'doc_sequences', 'settings', 'branches',
         'failed_jobs', 'job_batches', 'jobs', 'cache_locks', 'cache',
         'sessions', 'password_reset_tokens', 'users',
     ];

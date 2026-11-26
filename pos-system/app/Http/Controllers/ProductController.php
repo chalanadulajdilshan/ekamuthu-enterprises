@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\SubCategory;
+use App\Services\ItemCode;
 use App\Services\ProductSearch;
 use App\Services\StockService;
 use Illuminate\Http\Request;
@@ -39,11 +42,13 @@ class ProductController extends Controller
 
         $rows = $ids ? DB::table('products')
             ->join('categories as c', 'c.id', '=', 'products.category_id')
+            ->leftJoin('sub_categories as sc', 'sc.id', '=', 'products.sub_category_id')
+            ->leftJoin('brands as b', 'b.id', '=', 'products.brand_id')
             ->leftJoin('product_stocks as s', fn ($j) => $j->on('s.product_id', '=', 'products.id')->where('s.branch_id', '=', $branchId))
             ->whereIn('products.id', $ids)
             ->get(['products.id', 'products.code', 'products.barcode', 'products.name', 'products.unit',
                 'products.cost_price', 'products.sell_price', 'products.reorder_level', 'products.is_active', 'products.image',
-                'c.name as category', DB::raw('COALESCE('.px('s').'.qty, 0) AS stock')])
+                'c.name as category', 'sc.name as sub_category', 'b.name as brand', DB::raw('COALESCE('.px('s').'.qty, 0) AS stock')])
             ->keyBy('id') : collect();
 
         $items = collect($ids)->filter(fn ($id) => isset($rows[$id]))->map(fn ($id) => $rows[$id])->values();
@@ -59,7 +64,7 @@ class ProductController extends Controller
 
     public function create()
     {
-        return view('products.form', ['product' => new Product(['is_active' => true, 'unit' => 'pcs']), 'categories' => Category::orderBy('name')->get(['id', 'name'])]);
+        return view('products.form', $this->formData(new Product(['is_active' => true, 'unit' => 'pcs', 'price_mode' => 'percent'])));
     }
 
     public function store(Request $request)
@@ -68,6 +73,9 @@ class ProductController extends Controller
         $opening = (float) $request->input('opening_stock', 0);
 
         DB::transaction(function () use ($data, $opening, $request) {
+            if ($request->boolean('auto_code')) {
+                $data['code'] = $this->generateCode($data);
+            }
             $product = Product::create($data);
             if ($opening != 0) {
                 StockService::apply(app('currentBranch')->id, [$product->id => $opening], 'opening', 'product', $product->id, $request->user()->id, 'Opening stock');
@@ -79,12 +87,15 @@ class ProductController extends Controller
 
     public function edit(Product $product)
     {
-        return view('products.form', ['product' => $product, 'categories' => Category::orderBy('name')->get(['id', 'name'])]);
+        return view('products.form', $this->formData($product));
     }
 
     public function update(Request $request, Product $product)
     {
         $data = $this->validated($request, $product);
+        if ($request->boolean('auto_code')) {
+            $data['code'] = $this->generateCode($data, $product->id);
+        }
         if ($request->hasFile('image') && $product->image) {
             Storage::disk('public')->delete($product->image);
         }
@@ -125,24 +136,67 @@ class ProductController extends Controller
         return response()->json($q->orderBy('name')->limit(15)->get());
     }
 
-    private function validated(Request $request, ?Product $product = null): array
+    /** Preview of the code the selected category / sub category / brand will get. */
+    public function nextCode(Request $request)
     {
         $data = $request->validate([
-            'code' => ['required', 'string', 'max:40', Rule::unique('products')->ignore($product)],
+            'category_id' => 'required|integer',
+            'sub_category_id' => 'required|integer',
+            'brand_id' => 'required|integer',
+            'product_id' => 'nullable|integer',
+        ]);
+
+        return response()->json(['code' => $this->generateCode($data, $data['product_id'] ?? null)]);
+    }
+
+    private function generateCode(array $data, ?int $ignoreId = null): string
+    {
+        $cat = Category::findOrFail($data['category_id']);
+        $sub = SubCategory::findOrFail($data['sub_category_id']);
+        $brand = Brand::findOrFail($data['brand_id']);
+
+        return ItemCode::nextProductCode($cat->code.$sub->code.$brand->code, $ignoreId);
+    }
+
+    private function formData(Product $product): array
+    {
+        return [
+            'product' => $product,
+            'categories' => Category::orderBy('name')->get(['id', 'name', 'code']),
+            'subCategories' => SubCategory::where('is_active', true)->orderBy('name')->get(['id', 'category_id', 'name', 'code']),
+            'brands' => Brand::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
+        ];
+    }
+
+    private function validated(Request $request, ?Product $product = null): array
+    {
+        $request->merge(['name' => ItemCode::capitalise($request->input('name'))]);
+        $auto = $request->boolean('auto_code');
+        $data = $request->validate([
+            'code' => [$auto ? 'nullable' : 'required', 'string', 'max:40', Rule::unique('products')->ignore($product)],
             'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products')->ignore($product)],
             'name' => 'required|string|max:150',
             'category_id' => 'required|exists:categories,id',
+            'sub_category_id' => ['required', Rule::exists('sub_categories', 'id')->where('category_id', (int) $request->input('category_id'))],
+            'brand_id' => 'required|exists:brands,id',
+            'price_mode' => 'required|in:percent,amount',
+            'markup_value' => 'nullable|numeric|min:0',
             'unit' => 'required|string|max:15',
             'cost_price' => 'required|numeric|min:0',
             'sell_price' => 'required|numeric|min:0',
             'reorder_level' => 'nullable|numeric|min:0',
             'image' => 'nullable|image|max:2048',
             'opening_stock' => 'nullable|numeric',
+        ], [
+            'sub_category_id.required' => 'Select a sub category.',
+            'sub_category_id.exists' => 'The sub category does not belong to the selected category.',
+            'brand_id.required' => 'Select a brand.',
         ]);
         unset($data['opening_stock']);
+        $data['markup_value'] = $data['markup_value'] ?? 0;
         $data['is_active'] = $request->boolean('is_active');
         $data['reorder_level'] = $data['reorder_level'] ?? 0;
-        $data['barcode'] = $data['barcode'] ?: null;
+        $data['barcode'] = ($data['barcode'] ?? null) ?: null;
 
         if ($request->hasFile('image')) {
             $data['image'] = $request->file('image')->store('products', 'public');

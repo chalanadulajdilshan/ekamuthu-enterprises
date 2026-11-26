@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ItemCode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Cache;
@@ -9,19 +10,22 @@ use Illuminate\Support\Facades\Cache;
 class Product extends Model
 {
     protected $fillable = [
-        'code', 'barcode', 'name', 'category_id', 'unit', 'cost_price',
-        'sell_price', 'reorder_level', 'image', 'is_active',
+        'code', 'barcode', 'name', 'category_id', 'sub_category_id', 'brand_id', 'unit', 'cost_price',
+        'price_mode', 'markup_value', 'sell_price', 'reorder_level', 'image', 'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'cost_price' => 'decimal:2',
         'sell_price' => 'decimal:2',
+        'markup_value' => 'decimal:2',
         'reorder_level' => 'decimal:3',
     ];
 
     protected static function booted(): void
     {
+        // Every save path (product form, stock-in quick add, imports) gets a capital first letter.
+        static::saving(fn (Product $p) => $p->name = ItemCode::capitalise($p->name));
         static::created(fn () => self::flushCounts());
         static::deleted(fn () => self::flushCounts());
         static::updated(function (Product $p) {
@@ -46,6 +50,16 @@ class Product extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function subCategory(): BelongsTo
+    {
+        return $this->belongsTo(SubCategory::class);
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
     }
 
     public function imageUrl(): ?string

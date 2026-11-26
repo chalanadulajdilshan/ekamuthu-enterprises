@@ -6,6 +6,8 @@
     <h2>Products</h2>
     <div class="spacer"></div>
     <a href="{{ route('categories.index') }}" class="btn"><i class="fa-solid fa-tags"></i> Categories</a>
+    <a href="{{ route('sub-categories.index') }}" class="btn"><i class="fa-solid fa-sitemap"></i> Sub Categories</a>
+    <a href="{{ route('brands.index') }}" class="btn"><i class="fa-solid fa-copyright"></i> Brands</a>
     <a href="{{ route('products.create') }}" class="btn btn-primary"><i class="fa-solid fa-plus"></i> New Product</a>
 </div>
 
@@ -29,13 +31,14 @@
 
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Barcode</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Stock</th><th class="num">Re-order</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Brand</th><th>Barcode</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Stock</th><th class="num">Re-order</th><th>Status</th><th></th></tr></thead>
             <tbody>
             @forelse ($products as $p)
                 <tr>
                     <td><b>{{ $p->code }}</b></td>
                     <td>{{ $p->name }}</td>
-                    <td>{{ $p->category }}</td>
+                    <td>{{ $p->category }}@if ($p->sub_category)<div class="muted" style="font-size:12px">{{ $p->sub_category }}</div>@endif</td>
+                    <td>{{ $p->brand ?? '—' }}</td>
                     <td class="muted">{{ $p->barcode }}</td>
                     <td class="num">{{ number_format($p->cost_price, 2) }}</td>
                     <td class="num"><b>{{ number_format($p->sell_price, 2) }}</b></td>
@@ -53,7 +56,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="10" class="empty">No products found.</td></tr>
+                <tr><td colspan="11" class="empty">No products found.</td></tr>
             @endforelse
             </tbody>
         </table>

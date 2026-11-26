@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BarcodeController;
 use App\Http\Controllers\CashBookController;
+use App\Http\Controllers\BrandController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeployController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\StockInController;
+use App\Http\Controllers\SubCategoryController;
 use App\Http\Controllers\SupplierController;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
@@ -72,8 +74,13 @@ Route::middleware(['auth', 'branch'])->group(function () {
     // ---- Back office (admin) ----
     Route::middleware('admin')->group(function () {
         Route::get('/products/search', [ProductController::class, 'search'])->name('products.search');
+        Route::get('/products/next-code', [ProductController::class, 'nextCode'])->name('products.next-code');
         Route::resource('products', ProductController::class)->except(['show']);
         Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::get('/categories/{category}/sub-categories', [SubCategoryController::class, 'forCategory'])->name('categories.subs');
+        Route::resource('sub-categories', SubCategoryController::class)->only(['index', 'store', 'update', 'destroy'])
+            ->parameters(['sub-categories' => 'subCategory']);
+        Route::resource('brands', BrandController::class)->only(['index', 'store', 'update', 'destroy']);
 
         Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
         Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');

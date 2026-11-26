@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Services\ItemCode;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +12,7 @@ class CategoryController extends Controller
     public function index()
     {
         return view('products.categories', [
-            'categories' => Category::withCount('products')->orderBy('sort_order')->orderBy('name')->get(),
+            'categories' => Category::withCount(['products', 'subCategories'])->orderBy('sort_order')->orderBy('name')->get(),
         ]);
     }
 
@@ -31,8 +32,8 @@ class CategoryController extends Controller
 
     public function destroy(Category $category)
     {
-        if ($category->products()->exists()) {
-            return back()->withErrors(['category' => 'Category has products – move them first or deactivate it.']);
+        if ($category->products()->exists() || $category->subCategories()->exists()) {
+            return back()->withErrors(['category' => 'Category has products or sub categories – move them first or deactivate it.']);
         }
         $category->delete();
 
@@ -41,8 +42,10 @@ class CategoryController extends Controller
 
     private function validated(Request $request, ?Category $category = null): array
     {
+        $request->merge(['name' => ItemCode::capitalise($request->input('name')), 'code' => ItemCode::clean($request->input('code'))]);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80', Rule::unique('categories')->ignore($category)],
+            'code' => ['nullable', 'string', 'max:4', Rule::unique('categories')->ignore($category)],
             'icon' => 'required|string|max:40|regex:/^fa-[a-z0-9-]+$/',
             'sort_order' => 'nullable|integer|min:0|max:999',
         ]);
