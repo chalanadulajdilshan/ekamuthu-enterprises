@@ -23,6 +23,7 @@
         </div>
         <nav class="nav">
             <a href="{{ route('pos') }}" class="{{ request()->routeIs('pos') ? 'active' : '' }}"><i class="fa-solid fa-cart-shopping"></i><span>POS (Sales)</span></a>
+            <a href="{{ route('returns.create') }}" class="{{ request()->routeIs('returns.*') ? 'active' : '' }}"><i class="fa-solid fa-rotate-left"></i><span>Sales Return</span></a>
             @if ($u->isAdmin())
                 <a href="{{ route('products.index') }}" class="{{ request()->routeIs('products.*', 'categories.*', 'sub-categories.*', 'brands.*') ? 'active' : '' }}"><i class="fa-solid fa-boxes-stacked"></i><span>Item Master</span></a>
                 <a href="{{ route('inventory.index') }}" class="{{ request()->routeIs('inventory.*') ? 'active' : '' }}"><i class="fa-solid fa-warehouse"></i><span>Inventory</span></a>
@@ -42,6 +43,7 @@
                         <a href="{{ route('reports.products') }}" class="{{ request()->routeIs('reports.products') ? 'active' : '' }}"><span>Product Sales</span></a>
                         <a href="{{ route('reports.out-of-stock') }}" class="{{ request()->routeIs('reports.out-of-stock') ? 'active' : '' }}"><span>Out of Stock</span></a>
                         <a href="{{ route('reports.stock-movement') }}" class="{{ request()->routeIs('reports.stock-movement') ? 'active' : '' }}"><span>Stock Movement</span></a>
+                        <a href="{{ route('reports.item-movement') }}" class="{{ request()->routeIs('reports.item-movement') ? 'active' : '' }}"><span>Fast / Slow Moving</span></a>
                     </div>
                 </details>
                 <a href="{{ route('settings') }}" class="{{ request()->routeIs('settings*') ? 'active' : '' }}"><i class="fa-solid fa-gear"></i><span>Settings</span></a>

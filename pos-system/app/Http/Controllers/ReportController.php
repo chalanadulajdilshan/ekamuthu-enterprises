@@ -45,7 +45,14 @@ class ReportController extends Controller
         $daily = $this->base($range)->groupBy('sale_date')->orderBy('sale_date')
             ->selectRaw('sale_date, COUNT(*) AS bills, SUM(total) AS total, SUM(total - tax_amount - cost_total) AS profit')->get();
 
-        return view('reports.sales', compact('range', 'summary', 'byMethod', 'daily'));
+        // Sales returns made in the period (by return date). tax = the bill's tax share of the refund.
+        $returns = DB::table('sale_returns as r')->join('sales as s', 's.id', '=', 'r.sale_id')
+            ->where('r.branch_id', app('currentBranch')->id)->whereBetween('r.return_date', $range)
+            ->selectRaw(strtr('COUNT(*) AS n, COALESCE(SUM({r}.total), 0) AS total, COALESCE(SUM({r}.cost_total), 0) AS cost,
+                COALESCE(SUM(CASE WHEN {s}.total > 0 THEN {r}.total * {s}.tax_amount / {s}.total ELSE 0 END), 0) AS tax',
+                ['{r}' => px('r'), '{s}' => px('s')]))->first();
+
+        return view('reports.sales', compact('range', 'summary', 'byMethod', 'daily', 'returns'));
     }
 
     public function bills(Request $request)
@@ -74,7 +81,7 @@ class ReportController extends Controller
 
     public function showBill(Sale $sale)
     {
-        $sale->load(['items', 'customer:id,name,phone', 'user:id,name']);
+        $sale->load(['items', 'customer:id,name,phone', 'user:id,name', 'returns']);
 
         return view('reports.bill', compact('sale'));
     }
@@ -173,7 +180,7 @@ class ReportController extends Controller
     /**
      * Item-wise stock movement for a period (current branch).
      *
-     * Per item: opening stock, IN (purchases / stock-in / opening / void returns / + adjustments),
+     * Per item: opening stock, IN (purchases / stock-in / opening / void + sales returns / + adjustments),
      * OUT (sales / - adjustments), closing stock, last movement date and how many days it has
      * been idle. Ledger ids grow with time, so the period is turned into an id window with two
      * backwards walks on the (branch_id, id) index and everything is aggregated in ONE range
@@ -207,7 +214,7 @@ class ReportController extends Controller
                 SUM(CASE WHEN $m.id <= ? AND $m.qty > 0 THEN $m.qty ELSE 0 END) AS in_qty,
                 SUM(CASE WHEN $m.id <= ? AND $m.qty < 0 THEN -$m.qty ELSE 0 END) AS out_qty,
                 SUM(CASE WHEN $m.id <= ? AND $m.type IN ('purchase','stock_in','opening') THEN $m.qty ELSE 0 END) AS purchase_in,
-                SUM(CASE WHEN $m.id <= ? AND $m.type = 'void' THEN $m.qty ELSE 0 END) AS return_in,
+                SUM(CASE WHEN $m.id <= ? AND $m.type IN ('void','return') THEN $m.qty ELSE 0 END) AS return_in,
                 SUM(CASE WHEN $m.id <= ? AND $m.type = 'sale' THEN -$m.qty ELSE 0 END) AS sale_out,
                 SUM(CASE WHEN $m.id > ? THEN $m.qty ELSE 0 END) AS after_qty",
                 array_fill(0, 7, $endId));
@@ -270,6 +277,186 @@ class ReportController extends Controller
         ]);
     }
 
+    /**
+     * Fast / slow moving and dead stock (current branch).
+     *
+     * Per item: current stock, net qty sold in the period (sales - sales returns), bills,
+     * sales value, average per month, stock cover (how many days the current stock lasts
+     * at that rate), stock value at cost, last sold and last received (stock age).
+     *
+     * Class, from net qty sold in the period, among items that sold at all:
+     *   fast = top 20 %, slow = bottom 30 %, normal = the rest, none = no sale.
+     *
+     *  - show=all | fast | normal | slow | none (no sale) | dead (no sale AND stock > 0)
+     *  - sort=sold | stock | value | cover | last | name, dir=asc|desc
+     *  - stock_min / stock_max narrow the current stock (e.g. 1 to 10)
+     */
+    public function itemMovement(Request $request)
+    {
+        $branchId = app('currentBranch')->id;
+        $range = $this->range($request);
+        if (! $request->filled('from') && ! $request->filled('to')) {
+            $range = [now()->subDays(89)->toDateString(), now()->toDateString()];
+        }
+        $days = (int) Carbon::parse($range[0])->diffInDays(Carbon::parse($range[1])) + 1;
+        $show = in_array($request->input('show'), ['fast', 'normal', 'slow', 'none', 'dead'], true) ? $request->input('show') : 'all';
+        $sort = in_array($request->input('sort'), ['sold', 'stock', 'value', 'cover', 'last', 'name'], true)
+            ? $request->input('sort') : (in_array($show, ['slow', 'none', 'dead'], true) ? 'stock' : 'sold');
+        $dir = in_array($request->input('dir'), ['asc', 'desc'], true) ? $request->input('dir') : ($sort === 'name' ? 'asc' : 'desc');
+
+        $sold = DB::table('sale_items as i')
+            ->joinSub($this->base($range)->select('id'), 'sa', 'sa.id', '=', 'i.sale_id')
+            ->groupBy('i.product_id')
+            ->selectRaw(str_replace('{i}', px('i'), '{i}.product_id, SUM({i}.qty) AS qty, SUM({i}.line_total) AS value, COUNT(DISTINCT {i}.sale_id) AS bills'));
+        $returned = DB::table('sale_return_items as ri')
+            ->join('sale_returns as r', 'r.id', '=', 'ri.sale_return_id')
+            ->where('r.branch_id', $branchId)->whereBetween('r.return_date', $range)
+            ->groupBy('ri.product_id')
+            ->selectRaw(str_replace('{i}', px('ri'), '{i}.product_id, SUM({i}.qty) AS qty, SUM({i}.line_total) AS value'));
+
+        $stockSql = 'COALESCE('.px('s').'.qty, 0)';
+        $netSql = 'COALESCE('.px('sd').'.qty, 0) - COALESCE('.px('rt').'.qty, 0)';
+        $valueSql = 'COALESCE('.px('sd').'.value, 0) - COALESCE('.px('rt').'.value, 0)';
+        $stockValSql = "CASE WHEN $stockSql > 0 THEN $stockSql * ".px('products').'.cost_price ELSE 0 END';
+        $coverSql = "CASE WHEN ($netSql) > 0 THEN GREATEST($stockSql, 0) * $days / ($netSql) END";
+
+        // Class thresholds over every selling item of the branch (filters don't move them).
+        $nets = DB::query()->fromSub(
+            DB::table('products')->joinSub($sold, 'sd', 'sd.product_id', '=', 'products.id')
+                ->leftJoinSub($returned, 'rt', 'rt.product_id', '=', 'products.id')
+                ->selectRaw("$netSql AS net"), 'x')
+            ->where('net', '>', 0)->orderBy('net')->pluck('net')->map(fn ($n) => (float) $n)->all();
+        $pick = fn (float $p) => $nets[(int) min(count($nets) - 1, max(0, floor(count($nets) * $p)))];
+        $fastMin = $nets ? $pick(0.8) : 1e15; // top 20 % (nothing sold: nobody is fast)
+        $slowMax = $nets ? $pick(0.3) : 0;    // bottom 30 %
+        if ($slowMax >= $fastMin) { // few sellers / all equal: no "normal" band
+            $slowMax = $fastMin - 0.0001;
+        }
+
+        $base = DB::table('products')
+            ->join('categories as c', 'c.id', '=', 'products.category_id')
+            ->leftJoin('product_stocks as s', fn ($j) => $j->on('s.product_id', '=', 'products.id')->where('s.branch_id', '=', $branchId))
+            ->leftJoinSub($sold, 'sd', 'sd.product_id', '=', 'products.id')
+            ->leftJoinSub($returned, 'rt', 'rt.product_id', '=', 'products.id')
+            ->where(fn ($w) => $w->where('products.is_active', true)->orWhereRaw("($netSql) <> 0"));
+        if ($request->filled('category')) {
+            $base->where('products.category_id', (int) $request->input('category'));
+        }
+        if ($request->filled('brand')) {
+            $base->where('products.brand_id', (int) $request->input('brand'));
+        }
+        if ($request->filled('stock_min')) {
+            $base->whereRaw("$stockSql >= ?", [(float) $request->input('stock_min')]);
+        }
+        if ($request->filled('stock_max')) {
+            $base->whereRaw("$stockSql <= ?", [(float) $request->input('stock_max')]);
+        }
+        ProductSearch::apply($base, (string) $request->input('q', ''));
+
+        // Header cards, before the show filter is applied.
+        $totals = (clone $base)->selectRaw("COUNT(*) AS items,
+            SUM(($netSql) >= ?) AS fast, SUM(($netSql) > ? AND ($netSql) < ?) AS normal,
+            SUM(($netSql) > 0 AND ($netSql) <= ?) AS slow, SUM(($netSql) <= 0) AS none,
+            SUM(($netSql) <= 0 AND $stockSql > 0) AS dead,
+            COALESCE(SUM(CASE WHEN ($netSql) <= 0 THEN $stockValSql ELSE 0 END), 0) AS dead_value,
+            COALESCE(SUM($stockValSql), 0) AS stock_value", [$fastMin, $slowMax, $fastMin, $slowMax])->first();
+
+        $q = (clone $base)->select('products.id', 'products.code', 'products.name', 'products.unit', 'products.cost_price',
+            'c.name as category', DB::raw("$stockSql AS stock"), DB::raw("$netSql AS sold"), DB::raw("$valueSql AS sales_value"),
+            DB::raw('COALESCE('.px('sd').'.bills, 0) AS bills'), DB::raw('COALESCE('.px('rt').'.qty, 0) AS returned'),
+            DB::raw("$stockValSql AS stock_value"), DB::raw("$coverSql AS cover"));
+
+        match ($show) {
+            'fast' => $q->whereRaw("($netSql) >= ?", [$fastMin]),
+            'normal' => $q->whereRaw("($netSql) > ? AND ($netSql) < ?", [$slowMax, $fastMin]),
+            'slow' => $q->whereRaw("($netSql) > 0 AND ($netSql) <= ?", [$slowMax]),
+            'none' => $q->whereRaw("($netSql) <= 0"),
+            'dead' => $q->whereRaw("($netSql) <= 0 AND $stockSql > 0"),
+            default => null,
+        };
+
+        $lastSoldSql = '(SELECT MAX(x.sale_date) FROM '.px('sale_items').' xi JOIN '.px('sales').' x ON x.id = xi.sale_id
+            WHERE xi.product_id = '.px('products').".id AND x.branch_id = $branchId AND x.status = 'completed')";
+        match ($sort) {
+            'stock' => $q->orderBy('stock', $dir)->orderBy('sold'),
+            'value' => $q->orderBy('stock_value', $dir),
+            // No-sale items have no cover: they are the most over-stocked, so they go with "desc" first.
+            'cover' => $q->orderByRaw("COALESCE($coverSql, 99999999) $dir"),
+            'last' => $q->orderByRaw("COALESCE($lastSoldSql, '1900-01-01') $dir"),
+            'name' => $q->orderBy('products.name', $dir),
+            default => $q->orderBy('sold', $dir)->orderByDesc('stock'),
+        };
+        $q->orderBy('products.name')->orderBy('products.id');
+
+        $classify = fn ($r) => $r->sold <= 0 ? 'none' : ($r->sold >= $fastMin ? 'fast' : ($r->sold <= $slowMax ? 'slow' : 'normal'));
+
+        if ($request->input('export') === 'csv') {
+            return $this->itemMovementCsv($q, $branchId, $range, $days, $classify);
+        }
+
+        $rows = $q->paginate(50)->withQueryString();
+        $this->addSoldReceived($rows->getCollection(), $branchId);
+        $rows->getCollection()->each(fn ($r) => $r->class = $classify($r));
+
+        return view('reports.item-movement', [
+            'rows' => $rows, 'range' => $range, 'days' => $days, 'show' => $show, 'sort' => $sort, 'dir' => $dir,
+            'totals' => $totals, 'fastMin' => $fastMin, 'slowMax' => $slowMax,
+            'categories' => \App\Models\Category::activeCached(),
+            'brands' => \App\Models\Brand::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    /** Last sold date (any time) and last received date / stock age, read only for the given rows. */
+    private function addSoldReceived($rows, int $branchId): void
+    {
+        $ids = $rows->pluck('id')->all();
+        $lastSold = $lastIn = collect();
+        if ($ids) {
+            $lastSold = DB::table('sale_items as i')
+                ->join('sales as sa', 'sa.id', '=', 'i.sale_id')
+                ->where('sa.branch_id', $branchId)->where('sa.status', 'completed')
+                ->whereIn('i.product_id', $ids)->groupBy('i.product_id')
+                ->selectRaw('i.product_id, MAX('.px('sa').'.sale_date) AS d')->pluck('d', 'product_id');
+            $lastIn = DB::table('stock_movements')->where('branch_id', $branchId)->whereIn('product_id', $ids)
+                ->whereIn('type', ['purchase', 'stock_in', 'opening'])->groupBy('product_id')
+                ->selectRaw('product_id, MAX(created_at) AS d')->pluck('d', 'product_id');
+        }
+        $today = now()->startOfDay();
+
+        $rows->each(function ($r) use ($lastSold, $lastIn, $today) {
+            $r->last_sold = isset($lastSold[$r->id]) ? Carbon::parse($lastSold[$r->id]) : null;
+            $r->last_in = isset($lastIn[$r->id]) ? Carbon::parse($lastIn[$r->id]) : null;
+            $r->sold_ago = $r->last_sold ? (int) $r->last_sold->copy()->startOfDay()->diffInDays($today) : null;
+            $r->in_ago = $r->last_in ? (int) $r->last_in->copy()->startOfDay()->diffInDays($today) : null;
+        });
+    }
+
+    private function itemMovementCsv($q, int $branchId, array $range, int $days, \Closure $classify)
+    {
+        $file = 'fast-slow-moving-'.app('currentBranch')->code.'-'.$range[0].'-to-'.$range[1].'.csv';
+        $names = ['fast' => 'Fast', 'normal' => 'Normal', 'slow' => 'Slow', 'none' => 'No sale'];
+
+        return response()->streamDownload(function () use ($q, $branchId, $days, $classify, $names) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Sinhala names correctly
+            fputcsv($out, ['Code', 'Item', 'Category', 'Unit', 'Class', 'Stock now', 'Sold (net)', 'Returned', 'Bills', 'Sales value',
+                'Avg per month', 'Stock cover (days)', 'Cost price', 'Stock value (cost)', 'Last sold', 'Days since sold',
+                'Last received', 'Days since received']);
+            $page = 1;
+            do {
+                $chunk = (clone $q)->forPage($page++, 500)->get();
+                $this->addSoldReceived($chunk, $branchId);
+                foreach ($chunk as $r) {
+                    fputcsv($out, [$r->code, $r->name, $r->category, $r->unit, $names[$classify($r)], (float) $r->stock, (float) $r->sold,
+                        (float) $r->returned, (int) $r->bills, round((float) $r->sales_value, 2), round($r->sold / $days * 30, 2),
+                        $r->cover === null ? '' : (int) round($r->cover), (float) $r->cost_price, round((float) $r->stock_value, 2),
+                        $r->last_sold?->toDateString(), $r->sold_ago, $r->last_in?->toDateString(), $r->in_ago]);
+                }
+            } while ($chunk->count() === 500);
+            fclose($out);
+        }, $file, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     /** Last movement (up to the end of the period) and idle days, read only for the given rows. */
     private function addLastMovement($rows, int $branchId, int $endId, string $to): void
     {
@@ -299,7 +486,7 @@ class ReportController extends Controller
         return response()->streamDownload(function () use ($q, $branchId, $endId, $range) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Sinhala names correctly
-            fputcsv($out, ['Code', 'Item', 'Category', 'Unit', 'Opening', 'In (total)', 'Purchased / stock in', 'Returned (void)',
+            fputcsv($out, ['Code', 'Item', 'Category', 'Unit', 'Opening', 'In (total)', 'Purchased / stock in', 'Returned (void / sales return)',
                 'Out (total)', 'Sold', 'Closing', 'Status', 'Last movement', 'Last movement type', 'Idle days']);
             $page = 1;
             do {

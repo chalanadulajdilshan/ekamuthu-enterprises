@@ -12,7 +12,11 @@
     <div class="stat"><small>Discounts</small><b>{{ money($summary->discount) }}</b></div>
     <div class="stat"><small>{{ $settings['tax_label'] }} collected</small><b>{{ money($summary->tax) }}</b></div>
     <div class="stat"><small>Net sales ({{ $cur }})</small><b style="color:var(--blue-600)">{{ money($summary->net) }}</b></div>
-    <div class="stat"><small>Gross profit</small><b style="color:var(--green-600)">{{ money($summary->net - $summary->tax - $summary->cost) }}</b></div>
+    @if ($returns->n > 0)
+        <a class="stat" href="{{ route('returns.index', ['from' => $range[0], 'to' => $range[1]]) }}"><small>Sales returns ({{ number_format($returns->n) }})</small><b style="color:var(--red-600)">-{{ money($returns->total) }}</b></a>
+        <div class="stat"><small>Net after returns</small><b style="color:var(--blue-600)">{{ money($summary->net - $returns->total) }}</b></div>
+    @endif
+    <div class="stat"><small>Gross profit{{ $returns->n > 0 ? ' (after returns)' : '' }}</small><b style="color:var(--green-600)">{{ money($summary->net - $summary->tax - $summary->cost - ($returns->total - $returns->tax - $returns->cost)) }}</b></div>
 </div>
 
 <div class="grid-2" style="gap:16px;align-items:start;grid-template-columns:2fr 1fr">

@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
  * Cash book for the current branch: every movement of physical cash, with a running balance.
  *
  * IN : cash bills (+ cash paid up-front on credit bills), customer cash payments, manual cash-in entries
- * OUT: voided cash bills (on the day they were voided), amounts paid on purchases (GRN),
+ * OUT: voided cash bills (on the day they were voided), cash refunds of sales returns,
+ *      amounts paid on purchases (GRN),
  *      supplier cash payments, manual cash-out entries (expenses, bank deposits ...)
  *
  * Bills are summed per day (one row per day) so a busy day stays readable. Voids are
@@ -107,6 +108,12 @@ class CashBookController extends Controller
             ->selectRaw("DATE(updated_at) AS d, MAX(updated_at) AS t, 'void' AS kind, NULL AS ref, 0 AS ref_id,
                 GROUP_CONCAT(bill_no ORDER BY id SEPARATOR ', ') AS descr, 0 AS cin, SUM($cashOnBill) AS cout");
 
+        $returns = DB::table('sale_returns')
+            ->where('branch_id', $branchId)->where('refund_method', 'cash')
+            ->groupBy('return_date')
+            ->selectRaw("return_date AS d, MAX(created_at) AS t, 'return' AS kind, NULL AS ref, 0 AS ref_id,
+                GROUP_CONCAT(return_no ORDER BY id SEPARATOR ', ') AS descr, 0 AS cin, SUM(total) AS cout");
+
         $custPay = DB::table('customer_payments as p')
             ->join('customers as c', 'c.id', '=', 'p.customer_id')
             ->where('p.branch_id', $branchId)->where('p.method', 'cash')
@@ -131,6 +138,6 @@ class CashBookController extends Controller
                 note AS descr, CASE WHEN direction = 'in' THEN amount ELSE 0 END AS cin,
                 CASE WHEN direction = 'out' THEN amount ELSE 0 END AS cout");
 
-        return $sales->unionAll($voids)->unionAll($custPay)->unionAll($purchases)->unionAll($supPay)->unionAll($manual);
+        return $sales->unionAll($voids)->unionAll($returns)->unionAll($custPay)->unionAll($purchases)->unionAll($supPay)->unionAll($manual);
     }
 }

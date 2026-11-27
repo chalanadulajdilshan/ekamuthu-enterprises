@@ -152,6 +152,10 @@ class SaleService
             if ($sale->status === 'void') {
                 return;
             }
+            // Returned items are already back in stock / refunded – voiding would do it twice.
+            if (DB::table('sale_returns')->where('sale_id', $sale->id)->exists()) {
+                throw ValidationException::withMessages(['sale' => "Bill {$sale->bill_no} has sales returns and can't be voided. Return the remaining items instead."]);
+            }
 
             $deltas = DB::table('sale_items')->where('sale_id', $sale->id)
                 ->selectRaw('product_id, SUM(qty) AS qty')->groupBy('product_id')

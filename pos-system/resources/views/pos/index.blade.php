@@ -27,6 +27,7 @@
                 <button type="button" class="clear hidden" id="searchClear" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <button type="button" class="btn-cam" id="btnCam" title="Scan with camera"><i class="fa-solid fa-camera"></i></button>
+            <a class="btn-cam btn-return" href="{{ route('returns.create') }}" title="Sales return"><i class="fa-solid fa-rotate-left"></i></a>
         </div>
 
         <div class="cats" id="cats">

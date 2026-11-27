@@ -12,6 +12,7 @@ use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SaleReturnController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\StockInController;
 use App\Http\Controllers\SubCategoryController;
@@ -48,6 +49,12 @@ Route::middleware(['auth', 'branch'])->group(function () {
         Route::get('/held/{held}', [PosController::class, 'heldRestore'])->name('held.restore');
         Route::delete('/held/{held}', [PosController::class, 'heldDelete'])->name('held.delete');
     });
+
+    // ---- Sales returns (all users, from the POS) ----
+    Route::get('/returns', [SaleReturnController::class, 'index'])->name('returns.index');
+    Route::get('/returns/new', [SaleReturnController::class, 'create'])->name('returns.create');
+    Route::post('/returns', [SaleReturnController::class, 'store'])->name('returns.store');
+    Route::get('/returns/{saleReturn}', [SaleReturnController::class, 'show'])->name('returns.show');
 
     // ---- Stock In by barcode scan (all users, phone friendly) ----
     Route::prefix('stock-in')->name('stock-in.')->group(function () {
@@ -100,6 +107,7 @@ Route::middleware(['auth', 'branch'])->group(function () {
             Route::get('/products', [ReportController::class, 'products'])->name('products');
             Route::get('/out-of-stock', [ReportController::class, 'outOfStock'])->name('out-of-stock');
             Route::get('/stock-movement', [ReportController::class, 'stockMovement'])->name('stock-movement');
+            Route::get('/item-movement', [ReportController::class, 'itemMovement'])->name('item-movement');
         });
 
         Route::get('/settings', [SettingController::class, 'index'])->name('settings');

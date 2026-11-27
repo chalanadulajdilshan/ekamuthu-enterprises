@@ -9,6 +9,9 @@
     <div class="spacer"></div>
     <a class="btn" target="_blank" href="{{ route('pos.receipt', $sale) }}"><i class="fa-solid fa-print"></i> Reprint</a>
     @if ($sale->status !== 'void')
+        <a class="btn" href="{{ route('returns.create', ['bill' => $sale->bill_no]) }}"><i class="fa-solid fa-rotate-left"></i> Return Items</a>
+    @endif
+    @if ($sale->status !== 'void' && $sale->returns->isEmpty())
         <form method="post" action="{{ route('reports.void', $sale) }}" data-confirm="Void {{ $sale->bill_no }}? Stock will be returned and any credit reversed.">
             @csrf<button class="btn btn-danger"><i class="fa-solid fa-ban"></i> Void Bill</button>
         </form>
@@ -39,5 +42,22 @@
         </tfoot>
     </table>
 </div>
+@if ($sale->returns->isNotEmpty())
+    <div class="card">
+        <div class="card-pad" style="padding-bottom:0"><h3 style="margin:0 0 10px">Sales returns</h3></div>
+        <table class="table">
+            <thead><tr><th>Return No</th><th>Date</th><th>Refund</th><th>Reason</th><th class="num">Amount</th><th></th></tr></thead>
+            <tbody>
+            @foreach ($sale->returns as $r)
+                <tr><td><b>{{ $r->return_no }}</b></td><td>{{ $r->created_at->format('Y-m-d h:i A') }}</td>
+                    <td>{{ $r->refund_method === 'cash' ? 'Cash' : 'Customer account' }}</td><td class="muted">{{ $r->reason }}</td>
+                    <td class="num">-{{ money($r->total) }}</td>
+                    <td style="text-align:right"><a class="btn btn-sm" href="{{ route('returns.show', $r) }}"><i class="fa-solid fa-eye"></i></a></td></tr>
+            @endforeach
+            </tbody>
+            <tfoot><tr><td colspan="4" class="num"><b>Bill total after returns</b></td><td class="num"><b>{{ money($sale->total - $sale->returns->sum('total')) }}</b></td><td></td></tr></tfoot>
+        </table>
+    </div>
+@endif
 @if ($sale->note)<p class="muted">Note: {{ $sale->note }}</p>@endif
 @endsection

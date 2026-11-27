@@ -4,7 +4,7 @@
 @section('content')
 @php
     $fmt = fn ($d) => \Carbon\Carbon::parse($d)->format('d M Y');
-    $typeNames = ['sale' => 'Sale', 'purchase' => 'Purchase', 'stock_in' => 'Stock in', 'adjust' => 'Adjustment', 'void' => 'Void return', 'opening' => 'Opening'];
+    $typeNames = ['sale' => 'Sale', 'purchase' => 'Purchase', 'stock_in' => 'Stock in', 'adjust' => 'Adjustment', 'void' => 'Void return', 'return' => 'Sales return', 'opening' => 'Opening'];
 @endphp
 <div class="page-head">
     <h2>Stock Movement · {{ $currentBranch->name }}</h2>
@@ -123,7 +123,7 @@
     </div>
     <div class="no-print">{{ $rows->links() }}</div>
     <p class="muted no-print" style="font-size:12px;margin:10px 0 0">
-        IN = purchases, scanned stock-in, opening stock, voided-bill returns and + adjustments. OUT = sales and − adjustments.
+        IN = purchases, scanned stock-in, opening stock, voided bills, sales returns and + adjustments. OUT = sales and − adjustments.
         Opening / closing are the stock at the start / end of the period. Idle days = days from the last movement to the end of the period.
     </p>
 </div>

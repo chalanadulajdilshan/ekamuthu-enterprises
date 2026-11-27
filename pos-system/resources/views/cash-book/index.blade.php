@@ -5,6 +5,7 @@
     $kinds = [
         'sales' => ['Cash sales', 'badge-green'],
         'void' => ['Voided bills', 'badge-red'],
+        'return' => ['Sales return refunds', 'badge-red'],
         'customer' => ['Customer payment', 'badge-blue'],
         'purchase' => ['Purchase (GRN) paid', 'badge-amber'],
         'supplier' => ['Supplier payment', 'badge-amber'],
@@ -66,7 +67,7 @@
                 @endphp
                 <tr>
                     <td>{{ $r->d }}</td>
-                    <td class="muted">{{ in_array($r->kind, ['sales', 'void'], true) ? '' : \Illuminate\Support\Carbon::parse($r->t)->format('H:i') }}</td>
+                    <td class="muted">{{ in_array($r->kind, ['sales', 'void', 'return'], true) ? '' : \Illuminate\Support\Carbon::parse($r->t)->format('H:i') }}</td>
                     <td><span class="badge {{ $badge }}">{{ $label }}</span></td>
                     <td>
                         @if ($r->kind === 'purchase' && $isAdmin)
@@ -78,6 +79,8 @@
                     <td>
                         @if ($r->kind === 'sales' && $isAdmin)
                             <a href="{{ route('reports.bills', ['from' => $r->d, 'to' => $r->d]) }}">{{ $r->descr }}</a>
+                        @elseif ($r->kind === 'return')
+                            <a href="{{ route('returns.index', ['from' => $r->d, 'to' => $r->d]) }}">{{ $r->descr }}</a>
                         @elseif ($r->kind === 'customer')
                             <a href="{{ route('customers.show', $r->ref_id) }}">{{ $r->descr }}</a>
                         @elseif ($r->kind === 'supplier' && $isAdmin)

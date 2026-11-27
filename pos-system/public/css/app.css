@@ -345,6 +345,8 @@ label.lbl { display: block; font-size: 12.5px; font-weight: 600; color: var(--in
 .nav-backdrop { display: none; }
 .btn-cam { flex: 0 0 auto; width: 58px; height: 58px; border-radius: 10px; border: 2px solid var(--blue-500); background: #fff; color: var(--blue-600); font-size: 22px; cursor: pointer; }
 .btn-cam:hover { background: var(--blue-50); }
+.btn-return { display: flex; align-items: center; justify-content: center; text-decoration: none; border-color: var(--amber-600); color: var(--amber-600); }
+.btn-return:hover { background: var(--amber-50); }
 .pos-mbar { display: none; }
 @media (pointer: coarse) { .kbd-hint { display: none; } }
 
@@ -492,6 +494,7 @@ body.scanner-open { overflow: hidden; }
   .pos-search { flex-wrap: wrap; gap: 8px; }
   .btn-scan { width: 100%; height: 52px; font-size: 17px; justify-content: center; }
   .btn-cam { display: none; }
+  .btn-return { display: flex; width: 52px; height: 52px; }
   .or { display: none; }
   .search-box input { height: 50px; font-size: 16px; }
   .cats { margin: 12px 0; gap: 8px; }
