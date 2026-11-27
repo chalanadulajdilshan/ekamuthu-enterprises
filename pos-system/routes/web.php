@@ -99,6 +99,7 @@ Route::middleware(['auth', 'branch'])->group(function () {
             Route::post('/bills/{sale}/void', [ReportController::class, 'voidBill'])->name('void');
             Route::get('/products', [ReportController::class, 'products'])->name('products');
             Route::get('/out-of-stock', [ReportController::class, 'outOfStock'])->name('out-of-stock');
+            Route::get('/stock-movement', [ReportController::class, 'stockMovement'])->name('stock-movement');
         });
 
         Route::get('/settings', [SettingController::class, 'index'])->name('settings');

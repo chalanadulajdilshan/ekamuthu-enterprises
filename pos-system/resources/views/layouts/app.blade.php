@@ -41,6 +41,7 @@
                         <a href="{{ route('reports.bills') }}" class="{{ request()->routeIs('reports.bills', 'reports.bill') ? 'active' : '' }}"><span>Bills</span></a>
                         <a href="{{ route('reports.products') }}" class="{{ request()->routeIs('reports.products') ? 'active' : '' }}"><span>Product Sales</span></a>
                         <a href="{{ route('reports.out-of-stock') }}" class="{{ request()->routeIs('reports.out-of-stock') ? 'active' : '' }}"><span>Out of Stock</span></a>
+                        <a href="{{ route('reports.stock-movement') }}" class="{{ request()->routeIs('reports.stock-movement') ? 'active' : '' }}"><span>Stock Movement</span></a>
                     </div>
                 </details>
                 <a href="{{ route('settings') }}" class="{{ request()->routeIs('settings*') ? 'active' : '' }}"><i class="fa-solid fa-gear"></i><span>Settings</span></a>

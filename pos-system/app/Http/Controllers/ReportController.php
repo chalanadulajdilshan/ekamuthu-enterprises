@@ -170,6 +170,151 @@ class ReportController extends Controller
         ]);
     }
 
+    /**
+     * Item-wise stock movement for a period (current branch).
+     *
+     * Per item: opening stock, IN (purchases / stock-in / opening / void returns / + adjustments),
+     * OUT (sales / - adjustments), closing stock, last movement date and how many days it has
+     * been idle. Ledger ids grow with time, so the period is turned into an id window with two
+     * backwards walks on the (branch_id, id) index and everything is aggregated in ONE range
+     * scan: closing = current stock - movements after the period, opening = closing - net.
+     *
+     *  - show=all | moved (any movement) | in | out | none (no movement = dead stock)
+     *  - sort=out (most out first, default) | in | closing | name
+     */
+    public function stockMovement(Request $request)
+    {
+        $branchId = app('currentBranch')->id;
+        $range = $this->range($request);
+        if (! $request->filled('from') && ! $request->filled('to')) {
+            $range = [now()->subDays(29)->toDateString(), now()->toDateString()];
+        }
+        $days = (int) Carbon::parse($range[0])->diffInDays(Carbon::parse($range[1])) + 1;
+        $show = in_array($request->input('show'), ['moved', 'in', 'out', 'none'], true) ? $request->input('show') : 'all';
+        $sort = in_array($request->input('sort'), ['in', 'closing', 'name'], true) ? $request->input('sort') : 'out';
+
+        $lastIdBefore = fn (string $before) => (int) DB::table('stock_movements')->where('branch_id', $branchId)
+            ->where('created_at', '<', $before)->orderByDesc('id')->limit(1)->value('id');
+        $startId = $lastIdBefore($range[0].' 00:00:00');
+        $endId = $lastIdBefore(Carbon::parse($range[1])->addDay()->toDateString().' 00:00:00');
+
+        $m = px('stock_movements');
+        $agg = DB::table('stock_movements')
+            ->where('branch_id', $branchId)->where('id', '>', $startId)
+            ->groupBy('product_id')
+            ->selectRaw("product_id,
+                SUM($m.id <= ?) AS moves,
+                SUM(CASE WHEN $m.id <= ? AND $m.qty > 0 THEN $m.qty ELSE 0 END) AS in_qty,
+                SUM(CASE WHEN $m.id <= ? AND $m.qty < 0 THEN -$m.qty ELSE 0 END) AS out_qty,
+                SUM(CASE WHEN $m.id <= ? AND $m.type IN ('purchase','stock_in','opening') THEN $m.qty ELSE 0 END) AS purchase_in,
+                SUM(CASE WHEN $m.id <= ? AND $m.type = 'void' THEN $m.qty ELSE 0 END) AS return_in,
+                SUM(CASE WHEN $m.id <= ? AND $m.type = 'sale' THEN -$m.qty ELSE 0 END) AS sale_out,
+                SUM(CASE WHEN $m.id > ? THEN $m.qty ELSE 0 END) AS after_qty",
+                array_fill(0, 7, $endId));
+
+        $num = fn (string $col) => 'COALESCE('.px('m').".$col, 0)";
+        $closingSql = 'COALESCE('.px('s').'.qty, 0) - '.$num('after_qty');
+        $netSql = $num('in_qty').' - '.$num('out_qty');
+
+        $base = DB::table('products')
+            ->join('categories as c', 'c.id', '=', 'products.category_id')
+            ->leftJoin('product_stocks as s', fn ($j) => $j->on('s.product_id', '=', 'products.id')->where('s.branch_id', '=', $branchId))
+            ->leftJoinSub($agg, 'm', 'm.product_id', '=', 'products.id')
+            // Inactive items still show when they moved in the period.
+            ->where(fn ($w) => $w->where('products.is_active', true)->orWhereRaw($num('moves').' > 0'));
+        if ($request->filled('category')) {
+            $base->where('products.category_id', (int) $request->input('category'));
+        }
+        if ($request->filled('brand')) {
+            $base->where('products.brand_id', (int) $request->input('brand'));
+        }
+        ProductSearch::apply($base, (string) $request->input('q', ''));
+
+        // Header cards, before the show filter is applied.
+        $totals = (clone $base)->selectRaw('COUNT(*) AS items, SUM('.$num('moves').' > 0) AS moved, SUM('.$num('moves').' = 0) AS idle,
+            COALESCE(SUM('.$num('in_qty').'), 0) AS in_qty, COALESCE(SUM('.$num('out_qty').'), 0) AS out_qty,
+            COALESCE(SUM('.$num('out_qty').' * '.px('products').'.cost_price), 0) AS out_cost')->first();
+
+        $q = (clone $base)->select('products.id', 'products.code', 'products.name', 'products.unit', 'c.name as category',
+            DB::raw($num('moves').' AS moves'), DB::raw($num('in_qty').' AS in_qty'), DB::raw($num('out_qty').' AS out_qty'),
+            DB::raw($num('purchase_in').' AS purchase_in'), DB::raw($num('return_in').' AS return_in'),
+            DB::raw($num('sale_out').' AS sale_out'),
+            DB::raw("($closingSql) - ($netSql) AS opening"), DB::raw("$closingSql AS closing"));
+
+        match ($show) {
+            'moved' => $q->whereRaw($num('moves').' > 0'),
+            'in' => $q->whereRaw($num('in_qty').' > 0'),
+            'out' => $q->whereRaw($num('out_qty').' > 0'),
+            'none' => $q->whereRaw($num('moves').' = 0'),
+            default => null,
+        };
+        match ($sort) {
+            'in' => $q->orderByDesc('in_qty')->orderBy('products.name'),
+            'closing' => $q->orderBy('closing')->orderBy('products.name'),
+            'name' => $q->orderBy('products.name'),
+            default => $q->orderByDesc('out_qty')->orderBy('products.name'),
+        };
+        $q->orderBy('products.id');
+
+        if ($request->input('export') === 'csv') {
+            return $this->stockMovementCsv($q, $branchId, $endId, $range);
+        }
+
+        $rows = $q->paginate(50)->withQueryString();
+        $this->addLastMovement($rows->getCollection(), $branchId, $endId, $range[1]);
+
+        return view('reports.stock-movement', [
+            'rows' => $rows, 'range' => $range, 'days' => $days, 'show' => $show, 'sort' => $sort, 'totals' => $totals,
+            'categories' => \App\Models\Category::activeCached(),
+            'brands' => \App\Models\Brand::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    /** Last movement (up to the end of the period) and idle days, read only for the given rows. */
+    private function addLastMovement($rows, int $branchId, int $endId, string $to): void
+    {
+        $ids = $rows->pluck('id')->all();
+        $last = collect();
+        if ($ids && $endId) {
+            // (product_id, branch_id, id) index: one short lookup per product.
+            $lastIds = DB::table('stock_movements')->where('branch_id', $branchId)->whereIn('product_id', $ids)
+                ->where('id', '<=', $endId)->groupBy('product_id')->selectRaw('MAX(id) AS id');
+            $last = DB::table('stock_movements as sm')->joinSub($lastIds, 'x', 'x.id', '=', 'sm.id')
+                ->get(['sm.product_id', 'sm.type', 'sm.created_at'])->keyBy('product_id');
+        }
+        $end = Carbon::parse($to)->startOfDay();
+
+        $rows->each(function ($r) use ($last, $end) {
+            $l = $last[$r->id] ?? null;
+            $r->last_type = $l->type ?? null;
+            $r->last_at = $l ? Carbon::parse($l->created_at) : null;
+            $r->idle_days = $l ? (int) $r->last_at->copy()->startOfDay()->diffInDays($end) : null;
+        });
+    }
+
+    private function stockMovementCsv($q, int $branchId, int $endId, array $range)
+    {
+        $file = 'stock-movement-'.app('currentBranch')->code.'-'.$range[0].'-to-'.$range[1].'.csv';
+
+        return response()->streamDownload(function () use ($q, $branchId, $endId, $range) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows Sinhala names correctly
+            fputcsv($out, ['Code', 'Item', 'Category', 'Unit', 'Opening', 'In (total)', 'Purchased / stock in', 'Returned (void)',
+                'Out (total)', 'Sold', 'Closing', 'Status', 'Last movement', 'Last movement type', 'Idle days']);
+            $page = 1;
+            do {
+                $chunk = (clone $q)->forPage($page++, 500)->get();
+                $this->addLastMovement($chunk, $branchId, $endId, $range[1]);
+                foreach ($chunk as $r) {
+                    fputcsv($out, [$r->code, $r->name, $r->category, $r->unit, (float) $r->opening, (float) $r->in_qty,
+                        (float) $r->purchase_in, (float) $r->return_in, (float) $r->out_qty, (float) $r->sale_out, (float) $r->closing,
+                        $r->closing > 0 ? 'In stock' : 'Out of stock', $r->last_at?->format('Y-m-d H:i'), $r->last_type, $r->idle_days]);
+                }
+            } while ($chunk->count() === 500);
+            fclose($out);
+        }, $file, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     /** Adds last sold date, last supplier / cost and a suggested order qty to each row. */
     private function enrichStockRows($rows, int $branchId): void
     {
