@@ -86,6 +86,7 @@ class Translations
             'Equipment Rent Frequency Report' => 'උපකරණ කුලියට දීමේ වාර ගණන පිළිබඳ වාර්තාව',
             'Current Outstanding Bill' => 'වත්මන් හිඟ මුදල් බිල්පත',
             'Equipment Status Report' => 'උපකරණවල තත්ත්වය පිළිබඳ වාර්තාව',
+            'Stock Movement Report' => 'තොග චලන වාර්තාව',
             'Sub Equipment Report' => 'උප උපකරණ පිළිබඳ වාර්තාව',
             'Item Income Report' => 'භාණ්ඩ ආදායම් වාර්තාව',
             'Profit Report' => 'ලාභ වාර්තාව',
