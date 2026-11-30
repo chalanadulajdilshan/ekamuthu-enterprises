@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BankAccount;
+use App\Models\Purchase;
 use App\Models\Supplier;
+use App\Services\PurchaseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -33,8 +36,13 @@ class SupplierController extends Controller
         return view('suppliers.show', [
             'supplier' => $supplier,
             'purchases' => DB::table('purchases')->where('supplier_id', $supplier->id)->orderByDesc('id')
-                ->select('id', 'ref_no', 'invoice_no', 'purchase_date', 'total', 'paid')->paginate(15),
+                ->select('id', 'ref_no', 'invoice_no', 'purchase_date', 'due_date', 'total', 'paid', 'settled')->paginate(15),
             'payments' => $supplier->payments()->latest('id')->limit(20)->get(),
+            'unpaid' => Purchase::where('supplier_id', $supplier->id)->whereColumn('settled', '<', 'total')->orderBy('purchase_date')->orderBy('id')
+                ->get(['id', 'ref_no', 'invoice_no', 'purchase_date', 'total', 'settled']),
+            'returns' => DB::table('purchase_returns')->where('supplier_id', $supplier->id)->orderByDesc('id')->limit(10)
+                ->get(['id', 'return_no', 'return_date', 'total', 'refund_method']),
+            'banks' => BankAccount::where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(),
         ]);
     }
 
@@ -62,15 +70,27 @@ class SupplierController extends Controller
         $data = $request->validate([
             'amount' => 'required|numeric|gt:0',
             'method' => 'required|in:cash,card,bank,cheque',
+            'ref_no' => 'nullable|string|max:60',
+            'bank_account_id' => 'nullable|exists:bank_accounts,id',
+            'purchase_id' => 'nullable|integer',
             'note' => 'nullable|string|max:200',
         ]);
+        if (! empty($data['purchase_id']) && ! Purchase::where('id', $data['purchase_id'])->where('supplier_id', $supplier->id)->exists()) {
+            return back()->withErrors(['purchase_id' => 'That invoice is not from this supplier.']);
+        }
+        if ($data['method'] === 'cash') {
+            $data['bank_account_id'] = null;
+        }
+        $data['purchase_id'] = ($data['purchase_id'] ?? null) ?: null;
 
         DB::transaction(function () use ($data, $supplier, $request) {
             $supplier->payments()->create($data + ['branch_id' => app('currentBranch')->id, 'user_id' => $request->user()->id]);
             DB::table('suppliers')->where('id', $supplier->id)->decrement('balance', $data['amount']);
+            // Settle the chosen invoice first, then the oldest unpaid ones.
+            PurchaseService::allocate($supplier->id, (float) $data['amount'], $data['purchase_id']);
         });
 
-        return back()->with('ok', 'Payment recorded.');
+        return back()->with('ok', 'Payment of '.money($data['amount']).' recorded ('.ucfirst($data['method']).').');
     }
 
     private function validated(Request $request): array

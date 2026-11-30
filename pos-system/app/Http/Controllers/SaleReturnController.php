@@ -60,7 +60,7 @@ class SaleReturnController extends Controller
 
             $done = SaleReturnService::returnedQty($sale->id);
             $lines = DB::table('sale_items')->where('sale_id', $sale->id)->orderBy('id')
-                ->get(['id', 'product_id', 'name', 'qty', 'unit_price', 'line_total'])
+                ->get(['id', 'product_id', 'name', 'unit', 'qty', 'unit_price', 'line_total'])
                 ->each(function ($l) use ($done) {
                     $l->returned = $done[$l->id] ?? 0;
                     $l->left = max(round((float) $l->qty - $l->returned, 3), 0);

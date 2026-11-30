@@ -104,6 +104,37 @@
       });
     });
   };
+  // ---------- Product search box (back-office forms) ----------
+  // productPicker(input, url, onPick): type / scan -> list of matches; Enter or click picks one.
+  // The input must sit in a position:relative wrapper; the list is appended after it.
+  window.productPicker = (input, url, onPick) => {
+    const pop = document.createElement('div');
+    pop.className = 'cust-pop';
+    pop.style.cssText = 'top:calc(100% + 4px);bottom:auto';
+    pop.innerHTML = '<ul></ul>';
+    input.after(pop);
+    const list = pop.firstElementChild;
+    let results = [];
+    const pick = (p) => { if (!p) return; pop.classList.remove('open'); input.value = ''; onPick(p); };
+    const find = debounce(async () => {
+      const q = input.value.trim();
+      if (!q) { pop.classList.remove('open'); return; }
+      try { results = await api(`${url}?q=${encodeURIComponent(q)}`); } catch (e) { toast(e.message, 'err'); return; }
+      list.innerHTML = results.length
+        ? results.map((p, i) => `<li data-i="${i}"><span><b>${esc(p.code)}</b> ${esc(p.name)}</span><small>${esc(p.unit)}${p.units?.length ? ' / ' + p.units.map((u) => esc(u.name)).join(' / ') : ''}</small></li>`).join('')
+        : '<li class="muted">No match</li>';
+      pop.classList.add('open');
+    }, 200);
+    input.addEventListener('input', find);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pick(results[0]); } });
+    list.addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) { pick(results[+li.dataset.i]); input.focus(); } });
+    document.addEventListener('click', (e) => { if (e.target !== input && !pop.contains(e.target)) pop.classList.remove('open'); });
+  };
+
+  /** <select> options for a product's units: base unit first (value ''), then its extra units. */
+  window.unitOptions = (p, selected = '') => [{ id: '', name: p.unit, factor: 1 }, ...(p.units || [])]
+    .map((u) => `<option value="${u.id}" data-factor="${u.factor}" ${String(u.id) === String(selected ?? '') ? 'selected' : ''}>${esc(u.name)}${u.id ? ` (= ${+u.factor} ${esc(p.unit)})` : ''}</option>`).join('');
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.stackTables());
   else window.stackTables();
 })();

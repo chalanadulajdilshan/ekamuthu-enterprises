@@ -39,7 +39,7 @@
         @foreach ($sale->items as $i => $it)
             <tr><td colspan="3">{{ $i + 1 }}. {{ $it->name }}</td></tr>
             <tr>
-                <td>&nbsp;&nbsp;{{ qty($it->qty, 3) }} x {{ number_format($it->unit_price, 2) }}</td>
+                <td>&nbsp;&nbsp;{{ qty($it->qty, 3) }}{{ $it->unit && $it->unit !== 'pcs' ? ' '.$it->unit : '' }} x {{ number_format($it->unit_price, 2) }}</td>
                 <td></td>
                 <td class="r">{{ number_format($it->line_total, 2) }}</td>
             </tr>
@@ -53,10 +53,17 @@
         @endif
         <tr><td>{{ $settings['tax_label'] }} ({{ qty($sale->tax_rate, 2) }}%)</td><td class="r">{{ number_format($sale->tax_amount, 2) }}</td></tr>
         <tr class="grand"><td>TOTAL {{ $settings['currency'] }}</td><td class="r">{{ number_format($sale->total, 2) }}</td></tr>
-        <tr><td>Paid ({{ ucfirst($sale->payment_method) }})</td><td class="r">{{ number_format($sale->payment_method === 'cash' ? $sale->total + $sale->change_amount : $sale->paid_amount, 2) }}</td></tr>
+        @if ($sale->payment_method === 'split')
+            @if ($sale->cash_amount > 0 || $sale->change_amount > 0)<tr><td>Paid (Cash)</td><td class="r">{{ number_format($sale->cash_amount + $sale->change_amount, 2) }}</td></tr>@endif
+            @if ($sale->card_amount > 0)<tr><td>Paid (Card)</td><td class="r">{{ number_format($sale->card_amount, 2) }}</td></tr>@endif
+            @if ($sale->bank_amount > 0)<tr><td>Paid (Bank)</td><td class="r">{{ number_format($sale->bank_amount, 2) }}</td></tr>@endif
+        @else
+            <tr><td>Paid ({{ ucfirst($sale->payment_method) }})</td><td class="r">{{ number_format($sale->payment_method === 'cash' ? $sale->total + $sale->change_amount : $sale->paid_amount, 2) }}</td></tr>
+        @endif
         @if ($sale->change_amount > 0)<tr><td>Change</td><td class="r">{{ number_format($sale->change_amount, 2) }}</td></tr>@endif
-        @if ($sale->payment_method === 'credit' && $sale->total > $sale->paid_amount)
-            <tr><td>On account</td><td class="r">{{ number_format($sale->total - $sale->paid_amount, 2) }}</td></tr>
+        @php($onAccount = round($sale->total - $sale->cash_amount - $sale->card_amount - $sale->bank_amount, 2))
+        @if ($onAccount > 0)
+            <tr><td>On account</td><td class="r">{{ number_format($onAccount, 2) }}</td></tr>
         @endif
     </table>
     <hr>

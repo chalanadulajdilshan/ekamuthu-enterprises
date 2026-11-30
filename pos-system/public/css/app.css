@@ -550,3 +550,25 @@ body.scanner-open { overflow: hidden; }
   .card { box-shadow: none !important; }
   .table th, .table td { padding: 5px 8px !important; font-size: 11.5px; }
 }
+
+/* ---------- Units / split payment / drawer (hardware features) ---------- */
+.unit-sel { display: block; margin-top: 4px; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: #f6f9fe; max-width: 100%; }
+.unit-tag { display: inline-block; margin-top: 3px; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: var(--blue-50); color: var(--blue-600); }
+.split-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin: 10px 0 4px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; background: #f8fbff; }
+.split-pay small { grid-column: 1 / -1; }
+.split-pay .lbl a, .split-pay small a { float: right; font-weight: normal; font-size: 12px; }
+.split-pay small a { float: none; }
+.btn-drawer.closed { background: var(--red-50); color: var(--red-600); border-color: var(--red-600); }
+.btn-drawer.open { background: var(--green-50); color: var(--green-600); }
+.nav-badge { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--red-600); color: #fff; font-size: 11.5px; font-weight: 700; text-align: center; }
+.nav-badge.amber { background: var(--amber-600); }
+.alert-bell { position: relative; color: #fff; font-size: 20px; padding: 6px 8px; }
+.alert-bell .dot-count { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red-600); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.units-table td { padding: 6px 8px; }
+.units-table .input { margin: 0; }
+.tabs-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.tabs-row a { padding: 7px 14px; border-radius: 8px; background: #fff; box-shadow: var(--shadow); color: var(--ink-2); font-size: 13.5px; }
+.tabs-row a.on { background: var(--blue-600); color: #fff; }
+.pl-table td:first-child { padding-left: 28px; }
+.pl-table tr.h td { font-weight: 700; padding-left: 14px; background: #f6f9fe; }
+.pl-table tr.total td { font-weight: 700; font-size: 15.5px; border-top: 2px solid var(--ink-2); }

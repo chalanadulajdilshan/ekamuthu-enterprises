@@ -6,6 +6,7 @@
         'sales' => ['Cash sales', 'badge-green'],
         'void' => ['Voided bills', 'badge-red'],
         'return' => ['Sales return refunds', 'badge-red'],
+        'preturn' => ['Supplier refund (return)', 'badge-green'],
         'customer' => ['Customer payment', 'badge-blue'],
         'purchase' => ['Purchase (GRN) paid', 'badge-amber'],
         'supplier' => ['Supplier payment', 'badge-amber'],
@@ -72,6 +73,8 @@
                     <td>
                         @if ($r->kind === 'purchase' && $isAdmin)
                             <a href="{{ route('purchases.show', $r->ref_id) }}">{{ $r->ref }}</a>
+                        @elseif ($r->kind === 'preturn' && $isAdmin)
+                            <a href="{{ route('purchase-returns.show', $r->ref_id) }}">{{ $r->ref }}</a>
                         @else
                             {{ $r->ref }}
                         @endif
@@ -142,6 +145,10 @@
                     <div class="field"><label class="lbl">Date *</label><input class="input" type="date" name="entry_date" value="{{ now()->toDateString() }}" max="{{ now()->toDateString() }}" required></div>
                     <div class="field"><label class="lbl">Ref no</label><input class="input" name="ref_no" maxlength="60" placeholder="Slip / voucher no"></div>
                 </div>
+                @if ($dir === 'out')
+                    <div class="field"><label class="lbl">Expense category <small class="muted">(for expenses)</small></label>
+                        <select class="input" name="category"><option value="">—</option>@foreach ($expenseCategories as $c)<option>{{ $c }}</option>@endforeach</select></div>
+                @endif
                 <div class="field"><label class="lbl">Note</label><input class="input" name="note" maxlength="200" placeholder="{{ $dir === 'out' ? 'e.g. Tea, transport, electricity bill' : 'e.g. Float for the day' }}"></div>
             </div>
             <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn {{ $btn }}">Save</button></div>

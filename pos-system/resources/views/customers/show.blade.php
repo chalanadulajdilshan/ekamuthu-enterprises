@@ -45,7 +45,7 @@
             <thead><tr><th>Date</th><th>Method</th><th>Note</th><th class="num">Amount</th></tr></thead>
             <tbody>
             @forelse ($payments as $p)
-                <tr><td>{{ $p->created_at->format('Y-m-d') }}</td><td>{{ ucfirst($p->method) }}</td><td>{{ $p->note }}</td><td class="num">{{ money($p->amount) }}</td></tr>
+                <tr><td>{{ $p->created_at->format('Y-m-d') }}</td><td>{{ ucfirst($p->method) }}</td><td>{{ trim($p->ref_no.' '.$p->note) }}</td><td class="num">{{ money($p->amount) }}</td></tr>
             @empty
                 <tr><td colspan="4" class="empty">No payments.</td></tr>
             @endforelse
@@ -64,7 +64,12 @@
             <div class="modal-body">
                 <div class="grid-2">
                     <div class="field"><label class="lbl">Amount *</label><input class="input" type="number" step="0.01" min="0.01" name="amount" value="{{ $customer->balance }}" required></div>
-                    <div class="field"><label class="lbl">Method</label><select class="input" name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="bank">Bank</option></select></div>
+                    <div class="field"><label class="lbl">Method</label><select class="input" name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="bank">Bank transfer</option><option value="cheque">Cheque</option></select></div>
+                </div>
+                <div class="grid-2">
+                    <div class="field"><label class="lbl">To bank account <small class="muted">(card / bank / cheque)</small></label>
+                        <select class="input" name="bank_account_id"><option value="">Default account</option>@foreach ($banks as $b)<option value="{{ $b->id }}">{{ $b->label() }}</option>@endforeach</select></div>
+                    <div class="field"><label class="lbl">Cheque / ref no</label><input class="input" name="ref_no" maxlength="60"></div>
                 </div>
                 <div class="field"><label class="lbl">Note</label><input class="input" name="note" maxlength="200"></div>
             </div>

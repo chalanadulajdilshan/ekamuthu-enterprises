@@ -20,7 +20,7 @@ class BarcodeController extends Controller
             ->where('p.branch_id', app('currentBranch')->id)
             ->select('p.id', 'p.ref_no', 'p.invoice_no', 'p.purchase_date', 's.name as supplier',
                 DB::raw('(SELECT COUNT(*) FROM '.px('purchase_items').' i WHERE i.purchase_id = '.px('p').'.id) AS lines_'),
-                DB::raw('(SELECT COALESCE(SUM(i.qty), 0) FROM '.px('purchase_items').' i WHERE i.purchase_id = '.px('p').'.id) AS units'));
+                DB::raw('(SELECT COALESCE(SUM(i.qty * i.unit_factor), 0) FROM '.px('purchase_items').' i WHERE i.purchase_id = '.px('p').'.id) AS units'));
 
         if ($request->filled('from')) {
             $q->where('p.purchase_date', '>=', $request->input('from'));

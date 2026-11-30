@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Services\ItemCode;
+use App\Services\Pricing;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
 
 class Product extends Model
@@ -25,7 +27,13 @@ class Product extends Model
     protected static function booted(): void
     {
         // Every save path (product form, stock-in quick add, imports) gets a capital first letter.
-        static::saving(fn (Product $p) => $p->name = ItemCode::capitalise($p->name));
+        static::saving(function (Product $p) {
+            $p->name = ItemCode::capitalise($p->name);
+            // Cost = selling price - X% (Settings). Applied on every save path.
+            if (Pricing::active()) {
+                $p->cost_price = Pricing::costFromSell((float) $p->sell_price);
+            }
+        });
         static::created(fn () => self::flushCounts());
         static::deleted(fn () => self::flushCounts());
         static::updated(function (Product $p) {
@@ -60,6 +68,11 @@ class Product extends Model
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    public function units(): HasMany
+    {
+        return $this->hasMany(ProductUnit::class)->orderBy('factor');
     }
 
     public function imageUrl(): ?string

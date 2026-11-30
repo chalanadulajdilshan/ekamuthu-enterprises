@@ -7,6 +7,8 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\SubCategory;
 use App\Services\ItemCode;
+use App\Services\Pricing;
+use App\Services\Units;
 use App\Services\ProductSearch;
 use App\Services\StockService;
 use Illuminate\Http\Request;
@@ -70,13 +72,15 @@ class ProductController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
+        $units = $this->validatedUnits($request, $data['unit']);
         $opening = (float) $request->input('opening_stock', 0);
 
-        DB::transaction(function () use ($data, $opening, $request) {
+        DB::transaction(function () use ($data, $units, $opening, $request) {
             if ($request->boolean('auto_code')) {
                 $data['code'] = $this->generateCode($data);
             }
             $product = Product::create($data);
+            $this->saveUnits($product, $units);
             if ($opening != 0) {
                 StockService::apply(app('currentBranch')->id, [$product->id => $opening], 'opening', 'product', $product->id, $request->user()->id, 'Opening stock');
             }
@@ -93,13 +97,17 @@ class ProductController extends Controller
     public function update(Request $request, Product $product)
     {
         $data = $this->validated($request, $product);
+        $units = $this->validatedUnits($request, $data['unit']);
         if ($request->boolean('auto_code')) {
             $data['code'] = $this->generateCode($data, $product->id);
         }
         if ($request->hasFile('image') && $product->image) {
             Storage::disk('public')->delete($product->image);
         }
-        $product->update($data);
+        DB::transaction(function () use ($product, $data, $units) {
+            $product->update($data);
+            $this->saveUnits($product, $units);
+        });
 
         return redirect()->route('products.index')->with('ok', 'Item updated.');
     }
@@ -126,14 +134,27 @@ class ProductController extends Controller
         return back()->with('ok', 'Item deleted.');
     }
 
-    /** Lightweight JSON search used by the purchase form. */
+    /**
+     * Lightweight JSON search used by the purchase / PO / return forms.
+     * last_cost = last GRN cost per base unit (what the supplier really charged).
+     */
     public function search(Request $request)
     {
         $q = DB::table('products')->where('is_active', true)
             ->select('id', 'code', 'name', 'unit', 'cost_price', 'sell_price');
         ProductSearch::apply($q, (string) $request->input('q', ''));
+        $rows = $q->orderBy('name')->limit(15)->get();
 
-        return response()->json($q->orderBy('name')->limit(15)->get());
+        $ids = $rows->pluck('id')->all();
+        $units = Units::forProducts($rows->mapWithKeys(fn ($p) => [$p->id => (float) $p->sell_price])->all());
+        $last = $ids ? DB::table('purchase_items as pi')
+            ->joinSub(DB::table('purchase_items')->whereIn('product_id', $ids)->groupBy('product_id')->selectRaw('MAX(id) AS id'), 'x', 'x.id', '=', 'pi.id')
+            ->pluck(DB::raw('ROUND('.px('pi').'.unit_cost / '.px('pi').'.unit_factor, 2)'), 'pi.product_id') : collect();
+
+        return response()->json($rows->map(fn ($p) => (array) $p + [
+            'units' => $units[$p->id] ?? [],
+            'last_cost' => isset($last[$p->id]) ? (float) $last[$p->id] : null,
+        ]));
     }
 
     /** Preview of the code the selected category / sub category / brand will get. */
@@ -162,10 +183,67 @@ class ProductController extends Controller
     {
         return [
             'product' => $product,
+            'units' => $product->exists ? $product->units()->get(['id', 'name', 'factor', 'sell_price']) : collect(),
+            'costPct' => Pricing::pct(),
             'categories' => Category::orderBy('name')->get(['id', 'name', 'code']),
             'subCategories' => SubCategory::where('is_active', true)->orderBy('name')->get(['id', 'category_id', 'name', 'code']),
             'brands' => Brand::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
         ];
+    }
+
+    /**
+     * Extra units: units[i][name], units[i][factor] (base qty in one), units[i][sell_price] (blank = base x factor).
+     *
+     * @return array<int, array{name: string, factor: float, sell_price: ?float}>
+     */
+    private function validatedUnits(Request $request, string $baseUnit): array
+    {
+        $request->validate([
+            'units' => 'nullable|array|max:10',
+            'units.*.name' => 'nullable|string|max:15',
+            'units.*.factor' => 'nullable|numeric|gt:0|max:9999999',
+            'units.*.sell_price' => 'nullable|numeric|min:0',
+        ], ['units.*.factor.gt' => 'Each unit needs how many base units it holds (more than 0).']);
+
+        $out = [];
+        foreach ((array) $request->input('units', []) as $u) {
+            $name = trim((string) ($u['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            if (strcasecmp($name, $baseUnit) === 0 || isset($out[mb_strtolower($name)])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['units' => "Unit \"{$name}\" is listed twice (or is the base unit)."]);
+            }
+            if (empty($u['factor'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['units' => "Enter how many {$baseUnit} are in one {$name}."]);
+            }
+            $out[mb_strtolower($name)] = [
+                'name' => $name,
+                'factor' => round((float) $u['factor'], 4),
+                'sell_price' => isset($u['sell_price']) && $u['sell_price'] !== '' ? round((float) $u['sell_price'], 2) : null,
+            ];
+        }
+
+        return array_values($out);
+    }
+
+    /** Replace a product's extra units, keeping ids of units that stay (held bills point at them). */
+    private function saveUnits(Product $product, array $units): void
+    {
+        $existing = DB::table('product_units')->where('product_id', $product->id)->get(['id', 'name'])
+            ->keyBy(fn ($u) => mb_strtolower($u->name));
+        $keep = [];
+        $now = now();
+        foreach ($units as $u) {
+            $row = $u + ['updated_at' => $now];
+            if ($e = $existing[mb_strtolower($u['name'])] ?? null) {
+                DB::table('product_units')->where('id', $e->id)->update($row);
+                $keep[] = $e->id;
+            } else {
+                $keep[] = DB::table('product_units')->insertGetId($row + ['product_id' => $product->id, 'created_at' => $now]);
+            }
+        }
+        DB::table('product_units')->where('product_id', $product->id)->whereNotIn('id', $keep ?: [0])->delete();
     }
 
     private function validated(Request $request, ?Product $product = null): array
@@ -182,7 +260,7 @@ class ProductController extends Controller
             'price_mode' => 'required|in:percent,amount',
             'markup_value' => 'nullable|numeric|min:0',
             'unit' => 'required|string|max:15',
-            'cost_price' => 'required|numeric|min:0',
+            'cost_price' => 'nullable|numeric|min:0',
             'sell_price' => 'required|numeric|min:0',
             'reorder_level' => 'nullable|numeric|min:0',
             'image' => 'nullable|image|max:2048',
@@ -194,6 +272,7 @@ class ProductController extends Controller
         ]);
         unset($data['opening_stock']);
         $data['markup_value'] = $data['markup_value'] ?? 0;
+        $data['cost_price'] = Pricing::active() ? Pricing::costFromSell((float) $data['sell_price']) : (float) ($data['cost_price'] ?? 0);
         $data['is_active'] = $request->boolean('is_active');
         $data['reorder_level'] = $data['reorder_level'] ?? 0;
         $data['barcode'] = ($data['barcode'] ?? null) ?: null;

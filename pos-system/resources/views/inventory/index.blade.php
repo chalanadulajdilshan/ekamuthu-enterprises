@@ -2,7 +2,13 @@
 @section('title', 'Inventory')
 
 @section('content')
-<div class="page-head"><h2>Inventory · {{ $currentBranch->name }}</h2></div>
+<div class="page-head">
+    <h2>Inventory · {{ $currentBranch->name }}</h2>
+    <div class="spacer"></div>
+    <a class="btn" href="{{ route('stock.adjustments') }}"><i class="fa-solid fa-sliders"></i> Adjustments</a>
+    <a class="btn" href="{{ route('stock.damages') }}"><i class="fa-solid fa-heart-crack"></i> Damaged</a>
+    <a class="btn" href="{{ route('stock.valuation') }}"><i class="fa-solid fa-scale-balanced"></i> Valuation</a>
+</div>
 
 <div class="stats">
     <div class="stat"><small>Stock lines</small><b>{{ number_format($summary->lines_ ?? 0) }}</b></div>
@@ -70,7 +76,12 @@
                     </div>
                     <div class="field"><label class="lbl">Quantity</label><input class="input" type="number" step="0.001" min="0" name="qty" required></div>
                 </div>
-                <div class="field"><label class="lbl">Reason</label><input class="input" name="note" maxlength="200" placeholder="e.g. Damaged, Stock count"></div>
+                <div class="grid-2">
+                    <div class="field"><label class="lbl">Reason</label>
+                        <select class="input" name="reason">@foreach (\App\Http\Controllers\StockController::ADJUST_REASONS as $r)<option>{{ $r }}</option>@endforeach</select></div>
+                    <div class="field"><label class="lbl">Note</label><input class="input" name="note" maxlength="150" placeholder="optional"></div>
+                </div>
+                <p class="muted" style="font-size:12.5px;margin:0">Broken / expired goods? Use <a href="{{ route('stock.damages') }}">Damaged Stock</a> so the loss is valued.</p>
             </div>
             <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
         </form>

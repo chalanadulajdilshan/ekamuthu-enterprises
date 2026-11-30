@@ -28,6 +28,8 @@
             </div>
             <button type="button" class="btn-cam" id="btnCam" title="Scan with camera"><i class="fa-solid fa-camera"></i></button>
             <a class="btn-cam btn-return" href="{{ route('returns.create') }}" title="Sales return"><i class="fa-solid fa-rotate-left"></i></a>
+            <a class="btn-cam btn-drawer {{ $drawer ? 'open' : 'closed' }}" href="{{ route('drawer.index') }}"
+               title="{{ $drawer ? 'Cash drawer open since '.$drawer->opened_at->format('h:i A') : 'Cash drawer not opened – open it with the float' }}"><i class="fa-solid fa-cash-register"></i></a>
         </div>
 
         <div class="cats" id="cats">
@@ -121,6 +123,12 @@
                 <button type="button" data-m="card"><i class="fa-regular fa-credit-card"></i>Card</button>
                 <button type="button" data-m="bank"><i class="fa-solid fa-building-columns"></i>Bank</button>
                 <button type="button" data-m="credit"><i class="fa-solid fa-file-invoice-dollar"></i>Credit</button>
+                <button type="button" data-m="split"><i class="fa-solid fa-code-branch"></i>Split</button>
+            </div>
+            <div id="splitWrap" class="split-pay hidden">
+                <div class="field"><label class="lbl">Card <a href="#" data-rest="card">rest</a></label><input class="input" id="splitCard" type="number" min="0" step="0.01" placeholder="0.00"></div>
+                <div class="field"><label class="lbl">Bank transfer <a href="#" data-rest="bank">rest</a></label><input class="input" id="splitBank" type="number" min="0" step="0.01" placeholder="0.00"></div>
+                <small class="muted">Cash goes in the box below (<a href="#" data-rest="tender">rest</a>). Anything still unpaid goes to the selected customer's account.</small>
             </div>
             <div id="tenderWrap">
                 <label class="lbl" id="tenderLbl">Cash Received</label>

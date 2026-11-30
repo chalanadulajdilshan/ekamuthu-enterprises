@@ -48,7 +48,7 @@
                                 <td>{{ $i + 1 }}</td>
                                 <td>{{ $l->name }}</td>
                                 <td class="num">{{ money($l->unit_price) }}</td>
-                                <td class="num">{{ qty($l->qty) }}</td>
+                                <td class="num">{{ qty($l->qty) }} <small class="muted">{{ $l->unit }}</small></td>
                                 <td class="num">{!! $l->returned > 0 ? '<span class="badge badge-amber">'.qty($l->returned).'</span>' : '<span class="muted">—</span>' !!}</td>
                                 <td class="num"><b>{{ qty($l->left) }}</b></td>
                                 <td class="num" style="white-space:nowrap">

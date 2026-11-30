@@ -1,6 +1,13 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BankController;
+use App\Http\Controllers\DrawerController;
+use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\FinanceReportController;
+use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\PurchaseReturnController;
+use App\Http\Controllers\StockController;
 use App\Http\Controllers\BarcodeController;
 use App\Http\Controllers\CashBookController;
 use App\Http\Controllers\BrandController;
@@ -77,6 +84,15 @@ Route::middleware(['auth', 'branch'])->group(function () {
     Route::post('/cash-book', [CashBookController::class, 'store'])->name('cash-book.store');
     Route::delete('/cash-book/{entry}', [CashBookController::class, 'destroy'])->middleware('admin')->name('cash-book.destroy');
 
+    // ---- Cash drawer (all users: own drawer; admin can close others) ----
+    Route::get('/drawer', [DrawerController::class, 'index'])->name('drawer.index');
+    Route::post('/drawer/open', [DrawerController::class, 'open'])->name('drawer.open');
+    Route::post('/drawer/{drawer}/close', [DrawerController::class, 'close'])->name('drawer.close');
+
+    // ---- Business expenses (all users add; admin deletes / manages categories) ----
+    Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
+    Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+
     // ---- Customers (all users) ----
     Route::get('/customers/search', [CustomerController::class, 'search'])->name('customers.search');
     Route::resource('customers', CustomerController::class)->except(['create', 'edit']);
@@ -97,7 +113,29 @@ Route::middleware(['auth', 'branch'])->group(function () {
         Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');
         Route::get('/inventory/{product}/movements', [InventoryController::class, 'movements'])->name('inventory.movements');
 
+        // Stock control
+        Route::get('/stock/adjustments', [StockController::class, 'adjustments'])->name('stock.adjustments');
+        Route::get('/stock/damages', [StockController::class, 'damages'])->name('stock.damages');
+        Route::post('/stock/damages', [StockController::class, 'storeDamage'])->name('stock.damages.store');
+        Route::get('/stock/valuation', [StockController::class, 'valuation'])->name('stock.valuation');
+
+        // Purchasing: PO -> GRN (partial receiving) -> supplier invoice -> payment / return
+        Route::resource('purchase-orders', PurchaseOrderController::class)->only(['index', 'create', 'store', 'show']);
+        Route::post('/purchase-orders/{purchaseOrder}/status', [PurchaseOrderController::class, 'status'])->name('purchase-orders.status');
+        Route::get('/purchases/invoices', [PurchaseController::class, 'invoices'])->name('purchases.invoices');
         Route::resource('purchases', PurchaseController::class)->only(['index', 'create', 'store', 'show']);
+        Route::resource('purchase-returns', PurchaseReturnController::class)->only(['index', 'create', 'store', 'show'])
+            ->parameters(['purchase-returns' => 'purchaseReturn']);
+
+        // Accounts
+        Route::delete('/expenses/{entry}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+        Route::post('/expense-categories', [ExpenseController::class, 'storeCategory'])->name('expenses.categories.store');
+        Route::post('/expense-categories/{category}/toggle', [ExpenseController::class, 'toggleCategory'])->name('expenses.categories.toggle');
+        Route::get('/bank', [BankController::class, 'index'])->name('bank.index');
+        Route::post('/bank/accounts', [BankController::class, 'storeAccount'])->name('bank.accounts.store');
+        Route::put('/bank/accounts/{account}', [BankController::class, 'updateAccount'])->name('bank.accounts.update');
+        Route::post('/bank/transactions', [BankController::class, 'storeTransaction'])->name('bank.transactions.store');
+        Route::delete('/bank/transactions/{txn}', [BankController::class, 'destroyTransaction'])->name('bank.transactions.destroy');
         Route::get('/purchases/{purchase}/labels', [PurchaseController::class, 'labels'])->name('purchases.labels');
 
         Route::resource('suppliers', SupplierController::class)->except(['create', 'edit']);
@@ -112,6 +150,11 @@ Route::middleware(['auth', 'branch'])->group(function () {
             Route::get('/out-of-stock', [ReportController::class, 'outOfStock'])->name('out-of-stock');
             Route::get('/stock-movement', [ReportController::class, 'stockMovement'])->name('stock-movement');
             Route::get('/item-movement', [ReportController::class, 'itemMovement'])->name('item-movement');
+            Route::get('/profit', [FinanceReportController::class, 'profit'])->name('profit');
+            Route::get('/supplier-outstanding', [FinanceReportController::class, 'supplierOutstanding'])->name('supplier-outstanding');
+            Route::get('/price-history', [FinanceReportController::class, 'priceHistory'])->name('price-history');
+            Route::get('/supplier-payments', [FinanceReportController::class, 'supplierPayments'])->name('supplier-payments');
+            Route::get('/customer-collections', [FinanceReportController::class, 'customerCollections'])->name('customer-collections');
         });
 
         Route::get('/settings', [SettingController::class, 'index'])->name('settings');

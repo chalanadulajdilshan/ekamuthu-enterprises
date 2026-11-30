@@ -27,6 +27,7 @@ class Setting extends Model
         'receipt_footer' => 'Thank you! Come again.',
         'products_per_page' => '10',
         'allow_negative_stock' => '0',
+        'cost_from_sell_pct' => '40',
     ];
 
     public static function allValues(): array

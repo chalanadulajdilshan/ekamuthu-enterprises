@@ -102,7 +102,7 @@ class ReportController extends Controller
         $rows = DB::table('sale_items as i')
             ->joinSub($this->base($range)->select('id'), 's', 's.id', '=', 'i.sale_id')
             ->groupBy('i.product_id', 'i.name')
-            ->selectRaw(str_replace('{i}', px('i'), '{i}.product_id, {i}.name, SUM({i}.qty) AS qty, SUM({i}.line_total) AS revenue,
+            ->selectRaw(str_replace('{i}', px('i'), '{i}.product_id, {i}.name, SUM({i}.qty * {i}.unit_factor) AS qty, SUM({i}.line_total) AS revenue,
                 SUM({i}.line_total - {i}.qty * {i}.cost_price) AS profit'))
             ->orderByDesc($sort)
             ->paginate(30)->withQueryString();
@@ -130,7 +130,7 @@ class ReportController extends Controller
             ->join('sales as sa', 'sa.id', '=', 'i.sale_id')
             ->where('sa.branch_id', $branchId)->where('sa.status', 'completed')->where('sa.sale_date', '>=', $since)
             ->groupBy('i.product_id')
-            ->selectRaw('i.product_id, SUM('.px('i').'.qty) AS qty');
+            ->selectRaw('i.product_id, SUM('.px('i').'.qty * '.px('i').'.unit_factor) AS qty');
 
         $base = DB::table('products')
             ->join('categories as c', 'c.id', '=', 'products.category_id')
@@ -307,12 +307,12 @@ class ReportController extends Controller
         $sold = DB::table('sale_items as i')
             ->joinSub($this->base($range)->select('id'), 'sa', 'sa.id', '=', 'i.sale_id')
             ->groupBy('i.product_id')
-            ->selectRaw(str_replace('{i}', px('i'), '{i}.product_id, SUM({i}.qty) AS qty, SUM({i}.line_total) AS value, COUNT(DISTINCT {i}.sale_id) AS bills'));
+            ->selectRaw(str_replace('{i}', px('i'), '{i}.product_id, SUM({i}.qty * {i}.unit_factor) AS qty, SUM({i}.line_total) AS value, COUNT(DISTINCT {i}.sale_id) AS bills'));
         $returned = DB::table('sale_return_items as ri')
             ->join('sale_returns as r', 'r.id', '=', 'ri.sale_return_id')
             ->where('r.branch_id', $branchId)->whereBetween('r.return_date', $range)
             ->groupBy('ri.product_id')
-            ->selectRaw(str_replace('{i}', px('ri'), '{i}.product_id, SUM({i}.qty) AS qty, SUM({i}.line_total) AS value'));
+            ->selectRaw(str_replace('{i}', px('ri'), '{i}.product_id, SUM({i}.qty * {i}.unit_factor) AS qty, SUM({i}.line_total) AS value'));
 
         $stockSql = 'COALESCE('.px('s').'.qty, 0)';
         $netSql = 'COALESCE('.px('sd').'.qty, 0) - COALESCE('.px('rt').'.qty, 0)';
@@ -528,7 +528,7 @@ class ReportController extends Controller
             ->joinSub($lastItem, 'x', 'x.id', '=', 'pi.id')
             ->join('purchases as p', 'p.id', '=', 'pi.purchase_id')
             ->join('suppliers as su', 'su.id', '=', 'p.supplier_id')
-            ->get(['pi.product_id', 'pi.unit_cost', 'p.purchase_date', 'su.name as supplier', 'su.phone as supplier_phone'])
+            ->get(['pi.product_id', DB::raw('ROUND('.px('pi').'.unit_cost / '.px('pi').'.unit_factor, 2) AS unit_cost'), 'p.purchase_date', 'su.name as supplier', 'su.phone as supplier_phone'])
             ->keyBy('product_id');
 
         $rows->each(function ($r) use ($lastSold, $lastBuy) {

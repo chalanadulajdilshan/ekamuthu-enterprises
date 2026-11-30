@@ -48,6 +48,7 @@ class CustomerController extends Controller
     public function show(Customer $customer)
     {
         return view('customers.show', [
+            'banks' => \App\Models\BankAccount::where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(),
             'customer' => $customer,
             'sales' => DB::table('sales')->where('customer_id', $customer->id)->orderByDesc('id')
                 ->select('id', 'bill_no', 'created_at', 'total', 'paid_amount', 'payment_method', 'status')->paginate(15),
@@ -78,9 +79,14 @@ class CustomerController extends Controller
     {
         $data = $request->validate([
             'amount' => 'required|numeric|gt:0',
-            'method' => 'required|in:cash,card,bank',
+            'method' => 'required|in:cash,card,bank,cheque',
+            'ref_no' => 'nullable|string|max:60',
+            'bank_account_id' => 'nullable|exists:bank_accounts,id',
             'note' => 'nullable|string|max:200',
         ]);
+        if ($data['method'] === 'cash') {
+            $data['bank_account_id'] = null;
+        }
 
         DB::transaction(function () use ($data, $customer, $request) {
             $customer->payments()->create($data + ['branch_id' => app('currentBranch')->id, 'user_id' => $request->user()->id]);

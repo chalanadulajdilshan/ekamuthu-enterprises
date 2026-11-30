@@ -54,9 +54,11 @@ class InventoryController extends Controller
             'product_id' => 'required|exists:products,id',
             'mode' => 'required|in:add,remove,set',
             'qty' => 'required|numeric|min:0',
-            'note' => 'nullable|string|max:200',
+            'reason' => 'nullable|string|max:40',
+            'note' => 'nullable|string|max:150',
         ]);
         $branchId = app('currentBranch')->id;
+        $data['note'] = trim(($data['reason'] ?? '').(! empty($data['note']) ? ' - '.$data['note'] : ''), ' -') ?: 'Manual adjustment';
 
         DB::transaction(function () use ($data, $branchId, $request) {
             $current = (float) DB::table('product_stocks')->where('branch_id', $branchId)
@@ -67,7 +69,7 @@ class InventoryController extends Controller
                 'set' => (float) $data['qty'] - $current,
             };
             StockService::apply($branchId, [(int) $data['product_id'] => $delta], 'adjust', 'adjust', null,
-                $request->user()->id, $data['note'] ?: 'Manual adjustment');
+                $request->user()->id, $data['note']);
         });
 
         return back()->with('ok', 'Stock updated.');

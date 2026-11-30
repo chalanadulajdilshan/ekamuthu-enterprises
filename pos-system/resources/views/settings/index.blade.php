@@ -21,6 +21,12 @@
         </div>
         <div class="field"><label class="lbl">Receipt footer</label><input class="input" name="receipt_footer" value="{{ $settings['receipt_footer'] }}" maxlength="255"></div>
         <div class="field"><label class="check"><input type="checkbox" name="allow_negative_stock" value="1" @checked($settings['allow_negative_stock'])> Allow selling when stock is zero (negative stock)</label></div>
+        <h3>Cost price</h3>
+        <div class="grid-2">
+            <div class="field"><label class="lbl">Cost = selling price minus (%)</label><input class="input" type="number" step="0.01" min="0" max="99" name="cost_from_sell_pct" value="{{ $settings['cost_from_sell_pct'] }}" required></div>
+            <div class="field" style="align-self:end"><label class="check"><input type="checkbox" name="recalc_costs" value="1"> Recalculate cost of all items now</label></div>
+        </div>
+        <p class="muted" style="margin-top:-6px;font-size:12.5px">e.g. 40 → an item sold at 1,000 costs 600, so profit is 40% of sales. Set 0 to use real GRN costs (weighted average) instead.</p>
         <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Settings</button>
     </form>
 

@@ -10,6 +10,8 @@ use App\Models\Setting;
 use App\Services\DocNumber;
 use App\Services\ProductSearch;
 use App\Services\SaleService;
+use App\Services\Units;
+use App\Models\CashDrawer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +23,7 @@ class PosController extends Controller
         $branch = app('currentBranch');
 
         return view('pos.index', [
+            'drawer' => CashDrawer::where('branch_id', $branch->id)->where('user_id', auth()->id())->where('status', 'open')->first(['id', 'opened_at']),
             'categories' => Category::activeCached(),
             'nextBill' => DocNumber::peek('sale:'.$branch->id, $branch->code),
         ]);
@@ -71,9 +74,10 @@ class PosController extends Controller
             ->get(['products.id', 'products.code', 'products.name', 'products.unit', 'products.sell_price',
                 'products.image', 'products.reorder_level', 'c.icon', DB::raw('COALESCE('.px('s').'.qty, 0) AS stock')])
             ->keyBy('id') : collect();
+        $units = Units::forProducts($rows->map(fn ($p) => (float) $p->sell_price)->all());
 
         return response()->json([
-            'data' => collect($ids)->filter(fn ($id) => isset($rows[$id]))->map(function ($id) use ($rows) {
+            'data' => collect($ids)->filter(fn ($id) => isset($rows[$id]))->map(function ($id) use ($rows, $units) {
                 $p = $rows[$id];
 
                 return [
@@ -86,6 +90,7 @@ class PosController extends Controller
                     'reorder' => (float) $p->reorder_level,
                     'icon' => $p->icon,
                     'image' => $p->image ? asset('uploads/'.$p->image) : null,
+                    'units' => $units[$p->id] ?? [],
                 ];
             })->values(),
             'page' => $pageNo,
@@ -115,6 +120,7 @@ class PosController extends Controller
         return response()->json(['found' => true, 'product' => [
             'id' => $p->id, 'code' => $p->code, 'name' => $p->name, 'unit' => $p->unit,
             'price' => (float) $p->sell_price, 'stock' => (float) $p->stock, 'reorder' => (float) $p->reorder_level,
+            'units' => Units::forProducts([$p->id => (float) $p->sell_price])[$p->id] ?? [],
         ]]);
     }
 
@@ -147,11 +153,14 @@ class PosController extends Controller
             'items' => 'required|array|min:1|max:500',
             'items.*.product_id' => 'required|integer',
             'items.*.qty' => 'required|numeric|gt:0|max:999999',
+            'items.*.unit_id' => 'nullable|integer',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'discount_type' => 'required|in:percent,amount',
             'discount_value' => 'nullable|numeric|min:0',
-            'payment_method' => 'required|in:cash,card,bank,credit',
+            'payment_method' => 'required|in:cash,card,bank,credit,split',
             'paid_amount' => 'nullable|numeric|min:0',
+            'card_amount' => 'nullable|numeric|min:0',
+            'bank_amount' => 'nullable|numeric|min:0',
             'note' => 'nullable|string|max:255',
             'held_id' => 'nullable|integer',
         ]);
@@ -197,6 +206,7 @@ class PosController extends Controller
             'items' => 'required|array|min:1',
             'items.*.id' => 'required|integer',
             'items.*.qty' => 'required|numeric|gt:0',
+            'items.*.unit_id' => 'nullable|integer',
             'customer_id' => 'nullable|integer',
             'customer_name' => 'nullable|string|max:120',
             'discount_type' => 'nullable|in:percent,amount',
@@ -237,24 +247,33 @@ class PosController extends Controller
         );
     }
 
-    /** Returns a held cart with *current* prices and stock re-read from the DB. */
+    /** Returns a held cart with *current* prices, units and stock re-read from the DB. */
     public function heldRestore(HeldSale $held)
     {
         abort_unless($held->branch_id === app('currentBranch')->id, 404);
         $payload = $held->payload;
-        $qty = collect($payload['items'])->pluck('qty', 'id');
+        $lines = collect($payload['items']);
         $branchId = $held->branch_id;
 
-        $items = DB::table('products')
+        $products = DB::table('products')
             ->leftJoin('product_stocks as s', fn ($j) => $j->on('s.product_id', '=', 'products.id')->where('s.branch_id', '=', $branchId))
-            ->whereIn('products.id', $qty->keys())->where('products.is_active', true)
+            ->whereIn('products.id', $lines->pluck('id'))->where('products.is_active', true)
             ->get(['products.id', 'products.code', 'products.name', 'products.unit', 'products.sell_price',
                 'products.reorder_level', DB::raw('COALESCE('.px('s').'.qty, 0) AS stock')])
-            ->map(fn ($p) => [
+            ->keyBy('id');
+        $units = Units::forProducts($products->map(fn ($p) => (float) $p->sell_price)->all());
+
+        $items = $lines->filter(fn ($l) => isset($products[$l['id']]))->map(function ($l) use ($products, $units) {
+            $p = $products[$l['id']];
+            $pUnits = $units[$p->id] ?? [];
+            $u = collect($pUnits)->firstWhere('id', (int) ($l['unit_id'] ?? 0));
+
+            return [
                 'id' => $p->id, 'code' => $p->code, 'name' => $p->name, 'unit' => $p->unit,
                 'price' => (float) $p->sell_price, 'stock' => (float) $p->stock, 'reorder' => (float) $p->reorder_level,
-                'qty' => (float) $qty[$p->id],
-            ])->values();
+                'units' => $pUnits, 'unit_id' => $u['id'] ?? null, 'qty' => (float) $l['qty'],
+            ];
+        })->values();
 
         return response()->json([
             'id' => $held->id,

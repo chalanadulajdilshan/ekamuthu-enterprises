@@ -83,9 +83,9 @@
             <tr>
                 <td><b>{{ $p->code }}</b> {{ $p->name }}</td>
                 <td>{{ $p->barcode ?: $p->code }} @unless ($p->barcode)<div class="warn">No barcode set; using product code</div>@endunless</td>
-                <td class="n">{{ qty($it->qty) }} {{ $p->unit }}</td>
+                <td class="n">{{ qty($it->qty * $it->unit_factor) }} {{ $p->unit }}</td>
                 <td class="n">{{ money($p->sell_price) }}</td>
-                <td class="n"><input type="number" min="0" max="999" step="1" class="cnt" data-i="{{ $i }}" value="{{ min((int) ceil((float) $it->qty), 999) }}"></td>
+                <td class="n"><input type="number" min="0" max="999" step="1" class="cnt" data-i="{{ $i }}" value="{{ min((int) ceil((float) $it->qty * (float) $it->unit_factor), 999) }}"></td>
             </tr>
         @endforeach
         </tbody>

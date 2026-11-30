@@ -37,8 +37,20 @@
     return { items: [], customer: null, discType: 'percent', discVal: 0, heldId: null };
   }
   function loadState() {
-    try { return Object.assign(blank(), JSON.parse(localStorage.getItem(cfg.storeKey)) || {}); } catch (_) { return blank(); }
+    let st;
+    try { st = Object.assign(blank(), JSON.parse(localStorage.getItem(cfg.storeKey)) || {}); } catch (_) { st = blank(); }
+    st.items = (st.items || []).map(normLine);
+    return st;
   }
+  // A cart line = one product in one unit. Stock is in the base unit; factor = base qty per 1 of the unit.
+  function normLine(i) {
+    const line = Object.assign({ unitId: null, factor: 1, units: [], baseUnit: i.unit, basePrice: i.price }, i);
+    line.key = `${line.id}:${line.unitId || 0}`;
+    return line;
+  }
+  // Measured units: the cashier types the quantity (12.5 m) instead of tapping +.
+  const MEASURED = ['m', 'cm', 'mm', 'ft', 'inch', 'in', 'kg', 'g', 'l', 'ml', 'sqft', 'sqm', 'cuft', 'cube'];
+  const isMeasured = (u) => MEASURED.includes(String(u || '').toLowerCase());
   function save() {
     try { localStorage.setItem(cfg.storeKey, JSON.stringify(state)); } catch (_) { /* storage full / private mode */ }
   }
@@ -85,7 +97,7 @@
   }
 
   // Live stock = branch stock from the server minus what is already in this cart.
-  const inCart = (id) => state.items.find((i) => i.id === id)?.qty || 0;
+  const inCart = (id, exceptKey = null) => r3(state.items.filter((i) => i.id === id && i.key !== exceptKey).reduce((s, i) => s + i.qty * i.factor, 0));
   const live = (p) => r3(p.stock - inCart(p.id));
   const isLow = (left, reorder) => left <= (Number(reorder) || 0);
 
@@ -95,7 +107,7 @@
     const low = left > 0 && isLow(left, ro);
     const pill = left <= 0
       ? `<span class="pstock none">Out of stock${p.stock > 0 ? ' (in cart)' : ''}</span>`
-      : `<span class="pstock ${low ? 'low' : ''}">Stock: ${fmtQty(left)} ${esc(p.unit || '')}</span>`;
+      : `<span class="pstock ${low ? 'low' : ''}">Stock: ${fmtQty(left)} ${esc(p.unit || '')}${p.units?.length ? ' · ' + p.units.map((u) => esc(u.name)).join('/') : ''}</span>`;
     return `${pill}<span class="prol ${low ? 'low' : ''}">${low ? '<i class="fa-solid fa-triangle-exclamation"></i> ' : ''}Re-order level: ${fmtQty(ro)}</span>`;
   }
 
@@ -224,7 +236,7 @@
       const res = await api(`${cfg.lookupUrl}?code=${encodeURIComponent(code)}`);
       const p = res.product;
       if (!addToCart(p)) return { ok: false, msg: p.stock <= 0 ? `${p.name} is out of stock` : `Not enough stock: ${p.name}` };
-      const it = state.items.find((i) => i.id === p.id);
+      const it = state.items.find((i) => i.key === `${p.id}:0`);
       return { ok: true, msg: `✓ ${p.name} × ${fmtQty(it?.qty ?? 1)}  ·  ${state.items.length} item(s), ${cfg.cur} ${money(totals().total)}` };
     } catch (err) {
       return { ok: false, msg: err.status === 404 ? `No product for barcode ${code}` : err.message };
@@ -261,42 +273,82 @@
   // ------------------------------------------------------------------ cart
   const cartBody = $('cartBody');
 
-  function addToCart(p, qty = 1) {
-    const ex = state.items.find((i) => i.id === p.id);
+  function unitOf(p, unitId) {
+    const u = unitId ? (p.units || []).find((x) => x.id === unitId) : null;
+    return u ? { unitId: u.id, unit: u.name, factor: u.factor, price: u.price } : { unitId: null, unit: p.baseUnit || p.unit, factor: 1, price: p.basePrice ?? p.price };
+  }
+
+  function stockMsg(name, stockBase, unit) {
+    return stockBase <= 0 ? `${name} is out of stock` : `Only ${fmtQty(stockBase)} ${unit || ''} of ${name} in stock`;
+  }
+
+  function addToCart(p, qty = 1, unitId = null) {
+    const base = { id: p.id, code: p.code, name: p.name, baseUnit: p.baseUnit || p.unit, basePrice: p.basePrice ?? p.price, units: p.units || [], stock: p.stock, reorder: Number(p.reorder) || 0 };
+    const u = unitOf(base, unitId);
+    const key = `${p.id}:${u.unitId || 0}`;
+    const ex = state.items.find((i) => i.key === key);
     const newQty = r3((ex ? ex.qty : 0) + qty);
-    if (!cfg.allowNegative && newQty > p.stock) {
+    const others = inCart(p.id, key);
+    if (!cfg.allowNegative && others + newQty * u.factor > p.stock + 0.0005) {
       beep(true);
-      toast(p.stock <= 0 ? `${p.name} is out of stock` : `Only ${fmtQty(p.stock)} ${p.unit || ''} of ${p.name} in stock`, 'err');
+      toast(stockMsg(p.name, p.stock - others, base.baseUnit), 'err');
       return false;
     }
-    const ro = Number(p.reorder) || 0;
-    const wasLow = isLow(r3(p.stock - (ex ? ex.qty : 0)), ro);
-    if (ex) { ex.qty = newQty; ex.stock = p.stock; ex.price = p.price; ex.reorder = ro; }
-    else state.items.push({ id: p.id, code: p.code, name: p.name, unit: p.unit, price: p.price, stock: p.stock, reorder: ro, qty: r3(qty) });
+    const ro = base.reorder;
+    const wasLow = isLow(r3(p.stock - inCart(p.id)), ro);
+    if (ex) Object.assign(ex, base, { qty: newQty, price: u.price, factor: u.factor, unit: u.unit });
+    else state.items.push(Object.assign(base, u, { key, qty: r3(qty) }));
     beep();
-    commit(p.id);
+    commit(key);
+    // Measured goods (12.5 m wire): jump to the qty box so the cashier types the length / weight.
+    if (!ex && isMeasured(u.unit)) {
+      const inp = cartBody.querySelector(`tr[data-key="${key}"] input[data-a="qty"]`);
+      if (inp) { inp.focus(); inp.select(); }
+    }
     // Warn once when this sale takes the item down to its re-order level.
-    const left = r3(p.stock - newQty);
-    if (!wasLow && isLow(left, ro)) toast(`${p.name}: ${fmtQty(left)} ${p.unit || ''} left – at re-order level (${fmtQty(ro)})`, 'warn', 3500);
+    const left = r3(p.stock - inCart(p.id));
+    if (!wasLow && isLow(left, ro)) toast(`${p.name}: ${fmtQty(left)} ${base.baseUnit || ''} left – at re-order level (${fmtQty(ro)})`, 'warn', 3500);
     return true;
   }
 
-  function setQty(id, qty) {
-    const it = state.items.find((i) => i.id === id);
+  function setQty(key, qty) {
+    const it = state.items.find((i) => i.key === key);
     if (!it) return;
     qty = r3(qty);
-    if (!(qty > 0)) { removeItem(id); return; }
-    if (!cfg.allowNegative && qty > it.stock) {
-      toast(`Only ${fmtQty(it.stock)} in stock`, 'err');
-      qty = it.stock;
+    if (!(qty > 0)) { removeItem(key); return; }
+    const room = r3((it.stock - inCart(it.id, key)) / it.factor);
+    if (!cfg.allowNegative && qty > room + 0.0005) {
+      toast(`Only ${fmtQty(Math.max(room, 0))} ${it.unit || ''} in stock`, 'err');
+      qty = Math.max(room, 0);
+      if (!(qty > 0)) { removeItem(key); return; }
     }
     it.qty = qty;
     commit();
   }
 
-  function removeItem(id) {
-    state.items = state.items.filter((i) => i.id !== id);
-    commit();
+  // Switch a line to another unit (m -> ft, pcs -> Bundle). Merges with a line already in that unit.
+  function setUnit(key, unitId) {
+    const it = state.items.find((i) => i.key === key);
+    if (!it) return;
+    const u = unitOf(it, unitId || null);
+    const newKey = `${it.id}:${u.unitId || 0}`;
+    if (newKey === key) return;
+    const other = state.items.find((i) => i.key === newKey);
+    if (other) { removeItem(key, false); setQty(newKey, other.qty + it.qty); return; }
+    const room = r3((it.stock - inCart(it.id, key)) / u.factor);
+    Object.assign(it, u, { key: newKey });
+    if (!cfg.allowNegative && it.qty > room + 0.0005) {
+      it.qty = Math.max(r3(Math.floor(room * 1000) / 1000), 0);
+      toast(`Only ${fmtQty(it.qty)} ${u.unit} in stock`, 'warn');
+      if (!(it.qty > 0)) { removeItem(newKey); return; }
+    }
+    commit(newKey);
+    if (isMeasured(u.unit)) cartBody.querySelector(`tr[data-key="${newKey}"] input[data-a="qty"]`)?.select();
+  }
+
+  function removeItem(key, render = true) {
+    state.items = state.items.filter((i) => i.key !== key);
+    if (render) commit();
   }
 
   function totals() {
@@ -314,18 +366,18 @@
   }
 
   function cartStock(it) {
-    const left = r3(it.stock - it.qty);
+    const left = r3(it.stock - inCart(it.id));
     const ro = Number(it.reorder) || 0;
     const cls = left < 0 ? 'none' : (isLow(left, ro) ? 'low' : '');
-    return `<small class="stk ${cls}">Stock: ${fmtQty(it.stock)} → ${fmtQty(left)} left · ROL ${fmtQty(ro)}</small>`;
+    return `<small class="stk ${cls}">Stock: ${fmtQty(it.stock)} → ${fmtQty(left)} ${esc(it.baseUnit || '')} left · ROL ${fmtQty(ro)}</small>`;
   }
 
   function renderCart(flashId) {
     $('cartEmpty').classList.toggle('hidden', state.items.length > 0);
     cartBody.innerHTML = state.items.map((it, i) => `
-      <tr data-id="${it.id}" class="${it.id === flashId ? 'flash' : ''}">
+      <tr data-key="${it.key}" class="${it.key === flashId ? 'flash' : ''}">
         <td class="idx"><span>${i + 1}</span></td>
-        <td class="iname">${esc(it.name)}<small>${esc(it.code)}</small>${cartStock(it)}</td>
+        <td class="iname">${esc(it.name)}<small>${esc(it.code)}</small>${cartStock(it)}${unitPicker(it)}</td>
         <td style="text-align:center">
           <div class="qty">
             <button type="button" data-a="dec" aria-label="Decrease">−</button>
@@ -338,7 +390,7 @@
         <td style="width:36px"><button type="button" class="del" data-a="del" title="Remove"><i class="fa-regular fa-trash-can"></i></button></td>
       </tr>`).join('');
 
-    if (flashId) cartBody.querySelector(`tr[data-id="${flashId}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (flashId) cartBody.querySelector(`tr[data-key="${flashId}"]`)?.scrollIntoView({ block: 'nearest' });
 
     const t = totals();
     $('tSub').textContent = `${cfg.cur} ${money(t.sub)}`;
@@ -356,18 +408,27 @@
     renderCustomer();
   }
 
+  // Unit dropdown on a line when the product sells in more than one unit (pcs / Bundle, m / ft).
+  function unitPicker(it) {
+    if (!it.units?.length) return it.unit && it.unit !== 'pcs' ? `<small class="unit-tag">${esc(it.unit)}</small>` : '';
+    const opts = [{ id: '', name: it.baseUnit, price: it.basePrice }, ...it.units];
+    return `<select class="unit-sel" data-a="unit" aria-label="Unit">${opts.map((u) =>
+      `<option value="${u.id}" ${String(u.id || '') === String(it.unitId || '') ? 'selected' : ''}>${esc(u.name)} · ${money(u.price)}</option>`).join('')}</select>`;
+  }
+
   cartBody.addEventListener('click', (e) => {
     const b = e.target.closest('[data-a]');
-    if (!b || b.tagName === 'INPUT') return;
-    const id = +b.closest('tr').dataset.id;
-    const it = state.items.find((i) => i.id === id);
-    if (b.dataset.a === 'inc') setQty(id, it.qty + 1);
-    if (b.dataset.a === 'dec') setQty(id, it.qty - 1);
-    if (b.dataset.a === 'del') removeItem(id);
+    if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
+    const key = b.closest('tr').dataset.key;
+    const it = state.items.find((i) => i.key === key);
+    if (b.dataset.a === 'inc') setQty(key, it.qty + 1);
+    if (b.dataset.a === 'dec') setQty(key, it.qty - 1);
+    if (b.dataset.a === 'del') removeItem(key);
   });
   cartBody.addEventListener('change', (e) => {
-    if (e.target.dataset.a !== 'qty') return;
-    setQty(+e.target.closest('tr').dataset.id, parseFloat(e.target.value));
+    const key = e.target.closest('tr')?.dataset.key;
+    if (e.target.dataset.a === 'qty') setQty(key, parseFloat(e.target.value));
+    if (e.target.dataset.a === 'unit') setUnit(key, +e.target.value || null);
   });
   cartBody.addEventListener('keydown', (e) => {
     if (e.target.dataset.a === 'qty' && e.key === 'Enter') { e.target.blur(); focusSearch(); }
@@ -477,10 +538,12 @@
   function setMethod(m) {
     method = m;
     document.querySelectorAll('#methods button').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
-    const needsTender = m === 'cash' || m === 'credit';
+    const needsTender = m === 'cash' || m === 'credit' || m === 'split';
     $('tenderWrap').classList.toggle('hidden', !needsTender);
-    $('tenderLbl').textContent = m === 'credit' ? 'Amount paid now (rest goes to customer account)' : 'Cash Received';
+    $('splitWrap').classList.toggle('hidden', m !== 'split');
+    $('tenderLbl').textContent = m === 'credit' ? 'Amount paid now (rest goes to customer account)' : (m === 'split' ? 'Cash' : 'Cash Received');
     $('quickCash').classList.toggle('hidden', m !== 'cash');
+    if (m === 'split') { $('splitCard').value = ''; $('splitBank').value = ''; }
     if (m === 'credit' && !state.customer) toast('Select a customer for credit sales', 'err');
     updateChange();
   }
@@ -489,6 +552,14 @@
     const t = totals().total;
     const paid = parseFloat($('tender').value) || 0;
     const box = $('changeBox');
+    if (method === 'split') {
+      const nonCash = (parseFloat($('splitCard').value) || 0) + (parseFloat($('splitBank').value) || 0);
+      const left = r2(t - nonCash - paid);
+      box.classList.toggle('neg', left > 0 && !state.customer);
+      box.firstElementChild.textContent = left > 0 ? (state.customer ? 'To customer account' : 'Still to pay') : 'Change (cash)';
+      $('changeVal').textContent = `${cfg.cur} ${money(Math.abs(left > 0 ? left : Math.min(-left, paid)))}`;
+      return;
+    }
     if (method === 'credit') {
       box.classList.remove('neg');
       box.firstElementChild.textContent = 'To customer account';
@@ -502,6 +573,19 @@
 
   $('methods').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMethod(b.dataset.m); });
   $('tender').addEventListener('input', updateChange);
+  $('splitCard').addEventListener('input', updateChange);
+  $('splitBank').addEventListener('input', updateChange);
+  // "Rest" buttons fill one box with whatever the other payments leave.
+  $('splitWrap').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rest]');
+    if (!b) return;
+    e.preventDefault();
+    const t = totals().total;
+    const ids = { tender: 'tender', card: 'splitCard', bank: 'splitBank' };
+    const others = Object.entries(ids).filter(([k]) => k !== b.dataset.rest).reduce((s, [, id]) => s + (parseFloat($(id).value) || 0), 0);
+    $(ids[b.dataset.rest]).value = Math.max(r2(t - others), 0).toFixed(2);
+    updateChange();
+  });
   $('quickCash').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('tender').value = b.dataset.v; updateChange(); } });
   $('mPay').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id !== 'payNote') { e.preventDefault(); confirmPay(); } });
   $('btnConfirmPay').addEventListener('click', confirmPay);
@@ -517,6 +601,13 @@
       if (paid + 0.001 < t) { toast('Cash received is less than total', 'err'); $('tender').focus(); return; }
     }
     if (method === 'credit' && !state.customer) { toast('Select a customer for credit sales', 'err'); return; }
+    const card = parseFloat($('splitCard').value) || 0;
+    const bank = parseFloat($('splitBank').value) || 0;
+    if (method === 'split') {
+      paid = paid || 0;
+      if (card + bank > t + 0.001) { toast('Card + bank is more than the total', 'err'); return; }
+      if (r2(t - card - bank - paid) > 0 && !state.customer) { toast('Payments are short – add cash/card/bank or select a customer', 'err'); return; }
+    }
 
     paying = true;
     $('btnConfirmPay').disabled = true;
@@ -524,12 +615,14 @@
       const res = await api(cfg.checkoutUrl, {
         method: 'POST',
         body: {
-          items: state.items.map((i) => ({ product_id: i.id, qty: i.qty })),
+          items: state.items.map((i) => ({ product_id: i.id, qty: i.qty, unit_id: i.unitId || null })),
           customer_id: state.customer?.id || null,
           discount_type: state.discType,
           discount_value: Number(state.discVal) || 0,
           payment_method: method,
-          paid_amount: method === 'credit' ? (paid || 0) : (method === 'cash' ? paid : t),
+          paid_amount: method === 'credit' || method === 'split' ? (paid || 0) : (method === 'cash' ? paid : t),
+          card_amount: method === 'split' ? card : 0,
+          bank_amount: method === 'split' ? bank : 0,
           note: $('payNote').value || null,
           held_id: state.heldId,
         },
@@ -572,7 +665,7 @@
       await api(cfg.heldUrl, {
         method: 'POST',
         body: {
-          items: state.items.map((i) => ({ id: i.id, qty: i.qty })),
+          items: state.items.map((i) => ({ id: i.id, qty: i.qty, unit_id: i.unitId || null })),
           customer_id: state.customer?.id || null,
           customer_name: state.customer?.name || null,
           discount_type: state.discType,
@@ -610,7 +703,11 @@
         if (state.items.length && !confirm('Replace the current sale with the held bill?')) return;
         const h = await api(`${cfg.heldUrl}/${r.dataset.recall}`);
         state = {
-          items: h.items, heldId: h.id, discType: h.discount_type || 'percent', discVal: h.discount_value || 0,
+          items: h.items.map((p) => {
+            const line = normLine({ id: p.id, code: p.code, name: p.name, baseUnit: p.unit, basePrice: p.price, units: p.units || [], stock: p.stock, reorder: p.reorder, qty: p.qty });
+            return normLine(Object.assign(line, unitOf(line, p.unit_id)));
+          }),
+          heldId: h.id, discType: h.discount_type || 'percent', discVal: h.discount_value || 0,
           customer: h.customer_id ? { id: h.customer_id, name: h.customer_name || 'Customer' } : null,
         };
         commit();

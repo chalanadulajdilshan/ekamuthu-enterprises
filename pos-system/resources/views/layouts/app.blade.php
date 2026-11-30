@@ -10,7 +10,7 @@
     @stack('head')
 </head>
 <body>
-@php($u = auth()->user())
+@php $u = auth()->user(); @endphp
 <div class="shell">
     <aside class="sidebar">
         <div class="brand">
@@ -22,29 +22,68 @@
             @endif
         </div>
         <nav class="nav">
+            @php
+                // Sidebar link helper: [route, icon, label, active patterns]
+                $link = fn ($route, $label, $active = null) => '<a href="'.route($route).'" class="'.(request()->routeIs($active ?? $route) ? 'active' : '').'"><span>'.e($label).'</span></a>';
+                $alerts = $u->isAdmin() ? \App\Http\Controllers\StockController::alertCounts($currentBranch->id) : null;
+            @endphp
             <a href="{{ route('pos') }}" class="{{ request()->routeIs('pos') ? 'active' : '' }}"><i class="fa-solid fa-cart-shopping"></i><span>POS (Sales)</span></a>
             <a href="{{ route('returns.create') }}" class="{{ request()->routeIs('returns.*') ? 'active' : '' }}"><i class="fa-solid fa-rotate-left"></i><span>Sales Return</span></a>
+            <a href="{{ route('drawer.index') }}" class="{{ request()->routeIs('drawer.*') ? 'active' : '' }}"><i class="fa-solid fa-cash-register"></i><span>Cash Drawer</span></a>
             <a href="{{ route('live-stock') }}" class="{{ request()->routeIs('live-stock') ? 'active' : '' }}"><i class="fa-solid fa-layer-group"></i><span>Live Stock</span></a>
             @if ($u->isAdmin())
                 <a href="{{ route('products.index') }}" class="{{ request()->routeIs('products.*', 'categories.*', 'sub-categories.*', 'brands.*') ? 'active' : '' }}"><i class="fa-solid fa-boxes-stacked"></i><span>Item Master</span></a>
-                <a href="{{ route('inventory.index') }}" class="{{ request()->routeIs('inventory.*') ? 'active' : '' }}"><i class="fa-solid fa-warehouse"></i><span>Inventory</span></a>
-                <a href="{{ route('purchases.index') }}" class="{{ request()->routeIs('purchases.*') ? 'active' : '' }}"><i class="fa-solid fa-truck-ramp-box"></i><span>Purchases</span></a>
+                <details {{ request()->routeIs('inventory.*', 'stock.*', 'reports.out-of-stock') ? 'open' : '' }}>
+                    <summary><i class="fa-solid fa-warehouse"></i><span>Stock</span>
+                        @if ($alerts && $alerts->out_count > 0)<span class="nav-badge" title="Out of stock">{{ $alerts->out_count }}</span>@endif
+                        <i class="fa-solid fa-chevron-down chev" @if ($alerts && $alerts->out_count > 0) style="margin-left:8px" @endif></i></summary>
+                    <div class="sub">
+                        {!! $link('inventory.index', 'Inventory', 'inventory.*') !!}
+                        {!! $link('stock.adjustments', 'Stock Adjustments') !!}
+                        {!! $link('stock.damages', 'Damaged Stock') !!}
+                        <a href="{{ route('reports.out-of-stock', ['show' => 'low']) }}" class="{{ request()->routeIs('reports.out-of-stock') ? 'active' : '' }}"><span>Low / Out of Stock</span>
+                            @if ($alerts && $alerts->low_count + $alerts->out_count > 0)<span class="nav-badge amber">{{ $alerts->low_count + $alerts->out_count }}</span>@endif</a>
+                        {!! $link('stock.valuation', 'Stock Valuation') !!}
+                    </div>
+                </details>
+                <details {{ request()->routeIs('purchases.*', 'purchase-orders.*', 'purchase-returns.*', 'suppliers.*', 'reports.supplier-outstanding', 'reports.price-history') ? 'open' : '' }}>
+                    <summary><i class="fa-solid fa-truck-ramp-box"></i><span>Purchasing</span><i class="fa-solid fa-chevron-down chev"></i></summary>
+                    <div class="sub">
+                        {!! $link('purchase-orders.index', 'Purchase Orders', 'purchase-orders.*') !!}
+                        <a href="{{ route('purchases.index') }}" class="{{ request()->routeIs('purchases.index', 'purchases.create', 'purchases.show', 'purchases.labels') ? 'active' : '' }}"><span>GRN (Goods Received)</span></a>
+                        {!! $link('purchases.invoices', 'Supplier Invoices') !!}
+                        {!! $link('purchase-returns.index', 'Purchase Returns', 'purchase-returns.*') !!}
+                        {!! $link('suppliers.index', 'Suppliers', 'suppliers.*') !!}
+                        {!! $link('reports.supplier-outstanding', 'Supplier Outstanding') !!}
+                        {!! $link('reports.price-history', 'Purchase Price History') !!}
+                    </div>
+                </details>
             @endif
             <a href="{{ route('stock-in.index') }}" class="{{ request()->routeIs('stock-in.*') ? 'active' : '' }}"><i class="fa-solid fa-barcode"></i><span>Stock In (Scan)</span></a>
             <a href="{{ route('barcodes.index') }}" class="{{ request()->routeIs('barcodes.*') ? 'active' : '' }}"><i class="fa-solid fa-print"></i><span>Print Barcodes</span></a>
-            <a href="{{ route('cash-book.index') }}" class="{{ request()->routeIs('cash-book.*') ? 'active' : '' }}"><i class="fa-solid fa-book"></i><span>Cash Book</span></a>
+            <details {{ request()->routeIs('cash-book.*', 'expenses.*', 'bank.*', 'reports.profit', 'reports.supplier-payments', 'reports.customer-collections') ? 'open' : '' }}>
+                <summary><i class="fa-solid fa-book"></i><span>Accounts</span><i class="fa-solid fa-chevron-down chev"></i></summary>
+                <div class="sub">
+                    {!! $link('cash-book.index', 'Daily Cash Book', 'cash-book.*') !!}
+                    {!! $link('expenses.index', 'Business Expenses', 'expenses.*') !!}
+                    @if ($u->isAdmin())
+                        {!! $link('bank.index', 'Bank Transactions', 'bank.*') !!}
+                        {!! $link('reports.profit', 'Profit & Loss') !!}
+                        {!! $link('reports.supplier-payments', 'Supplier Payments') !!}
+                        {!! $link('reports.customer-collections', 'Customer Collections') !!}
+                    @endif
+                </div>
+            </details>
             <a href="{{ route('customers.index') }}" class="{{ request()->routeIs('customers.*') ? 'active' : '' }}"><i class="fa-solid fa-users"></i><span>Customers</span></a>
             @if ($u->isAdmin())
-                <a href="{{ route('suppliers.index') }}" class="{{ request()->routeIs('suppliers.*') ? 'active' : '' }}"><i class="fa-solid fa-people-carry-box"></i><span>Suppliers</span></a>
-                <details {{ request()->routeIs('reports.*') ? 'open' : '' }}>
+                <details {{ request()->routeIs('reports.sales', 'reports.bills', 'reports.bill', 'reports.products', 'reports.stock-movement', 'reports.item-movement') ? 'open' : '' }}>
                     <summary><i class="fa-solid fa-chart-column"></i><span>Reports</span><i class="fa-solid fa-chevron-down chev"></i></summary>
                     <div class="sub">
-                        <a href="{{ route('reports.sales') }}" class="{{ request()->routeIs('reports.sales') ? 'active' : '' }}"><span>Sales Summary</span></a>
-                        <a href="{{ route('reports.bills') }}" class="{{ request()->routeIs('reports.bills', 'reports.bill') ? 'active' : '' }}"><span>Bills</span></a>
-                        <a href="{{ route('reports.products') }}" class="{{ request()->routeIs('reports.products') ? 'active' : '' }}"><span>Product Sales</span></a>
-                        <a href="{{ route('reports.out-of-stock') }}" class="{{ request()->routeIs('reports.out-of-stock') ? 'active' : '' }}"><span>Out of Stock</span></a>
-                        <a href="{{ route('reports.stock-movement') }}" class="{{ request()->routeIs('reports.stock-movement') ? 'active' : '' }}"><span>Stock Movement</span></a>
-                        <a href="{{ route('reports.item-movement') }}" class="{{ request()->routeIs('reports.item-movement') ? 'active' : '' }}"><span>Fast / Slow Moving</span></a>
+                        {!! $link('reports.sales', 'Sales Summary') !!}
+                        {!! $link('reports.bills', 'Bills', ['reports.bills', 'reports.bill']) !!}
+                        {!! $link('reports.products', 'Product Sales') !!}
+                        {!! $link('reports.stock-movement', 'Stock Movement') !!}
+                        {!! $link('reports.item-movement', 'Fast / Slow Moving') !!}
                     </div>
                 </details>
                 <a href="{{ route('settings') }}" class="{{ request()->routeIs('settings*') ? 'active' : '' }}"><i class="fa-solid fa-gear"></i><span>Settings</span></a>
@@ -74,6 +113,10 @@
             <div class="pill-static"><span class="dot"></span> Store: {{ $currentBranch->name }}</div>
         @endif
 
+        @if ($alerts && $alerts->out_count + $alerts->low_count > 0)
+            <a class="alert-bell" href="{{ route('reports.out-of-stock', ['show' => 'low']) }}"
+               title="{{ $alerts->out_count }} out of stock · {{ $alerts->low_count }} low stock"><i class="fa-solid fa-bell"></i><span class="dot-count">{{ $alerts->out_count + $alerts->low_count }}</span></a>
+        @endif
         <div class="user-menu">
             <button type="button" data-dropdown><i class="fa-solid fa-circle-user"></i> <span class="uname">{{ $u->name }}</span> <i class="fa-solid fa-chevron-down" style="font-size:12px"></i></button>
             <div class="dropdown">

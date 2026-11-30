@@ -39,7 +39,7 @@
     <table>
         @foreach ($ret->items as $i => $it)
             <tr><td colspan="2">{{ $i + 1 }}. {{ $it->name }}</td></tr>
-            <tr><td>&nbsp;&nbsp;{{ qty($it->qty, 3) }} x {{ number_format($it->unit_price, 2) }}</td><td class="r">{{ number_format($it->line_total, 2) }}</td></tr>
+            <tr><td>&nbsp;&nbsp;{{ qty($it->qty, 3) }}{{ $it->unit && $it->unit !== 'pcs' ? ' '.$it->unit : '' }} x {{ number_format($it->unit_price, 2) }}</td><td class="r">{{ number_format($it->line_total, 2) }}</td></tr>
         @endforeach
     </table>
     <hr>

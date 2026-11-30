@@ -56,7 +56,7 @@ class SaleReturnService
             }
 
             $items = DB::table('sale_items')->where('sale_id', $sale->id)->whereIn('id', array_keys($qtys))
-                ->get(['id', 'product_id', 'name', 'qty', 'unit_price', 'cost_price'])->keyBy('id');
+                ->get(['id', 'product_id', 'name', 'unit', 'unit_factor', 'qty', 'unit_price', 'cost_price'])->keyBy('id');
             if ($items->count() !== count($qtys)) {
                 throw ValidationException::withMessages(['items' => 'One or more items are not on this bill.']);
             }
@@ -71,11 +71,12 @@ class SaleReturnService
                     throw ValidationException::withMessages(['items' => "{$it->name}: only ".qty($left).' can be returned.']);
                 }
                 $lines[] = [
-                    'sale_item_id' => $it->id, 'product_id' => $it->product_id, 'name' => $it->name, 'qty' => $qty,
+                    'sale_item_id' => $it->id, 'product_id' => $it->product_id, 'unit' => $it->unit,
+                    'unit_factor' => (float) $it->unit_factor, 'name' => $it->name, 'qty' => $qty,
                     'unit_price' => (float) $it->unit_price, 'cost_price' => (float) $it->cost_price,
                     'line_total' => round($qty * (float) $it->unit_price, 2),
                 ];
-                $deltas[$it->product_id] = ($deltas[$it->product_id] ?? 0) + $qty;
+                $deltas[$it->product_id] = ($deltas[$it->product_id] ?? 0) + $qty * (float) $it->unit_factor;
             }
 
             $subtotal = round(array_sum(array_column($lines, 'line_total')), 2);

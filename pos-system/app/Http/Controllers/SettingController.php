@@ -31,9 +31,18 @@ class SettingController extends Controller
             'tax_label' => 'required|string|max:20',
             'receipt_footer' => 'nullable|string|max:255',
             'products_per_page' => 'required|integer|min:5|max:60',
+            'cost_from_sell_pct' => 'required|numeric|min:0|max:99',
         ]);
         $data['allow_negative_stock'] = $request->boolean('allow_negative_stock') ? '1' : '0';
         Setting::store($data);
+
+        // Re-price every item's cost with the new rule (past bills keep the cost they were sold at).
+        if ($request->boolean('recalc_costs') && (float) $data['cost_from_sell_pct'] > 0) {
+            $keep = 1 - (float) $data['cost_from_sell_pct'] / 100;
+            $n = \Illuminate\Support\Facades\DB::update('UPDATE '.px('products').' SET cost_price = ROUND(sell_price * ?, 2), updated_at = ?', [$keep, now()]);
+
+            return back()->with('ok', "Settings saved. Cost price recalculated for {$n} item(s).");
+        }
 
         return back()->with('ok', 'Settings saved.');
     }
