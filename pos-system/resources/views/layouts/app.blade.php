@@ -24,6 +24,7 @@
         <nav class="nav">
             <a href="{{ route('pos') }}" class="{{ request()->routeIs('pos') ? 'active' : '' }}"><i class="fa-solid fa-cart-shopping"></i><span>POS (Sales)</span></a>
             <a href="{{ route('returns.create') }}" class="{{ request()->routeIs('returns.*') ? 'active' : '' }}"><i class="fa-solid fa-rotate-left"></i><span>Sales Return</span></a>
+            <a href="{{ route('live-stock') }}" class="{{ request()->routeIs('live-stock') ? 'active' : '' }}"><i class="fa-solid fa-layer-group"></i><span>Live Stock</span></a>
             @if ($u->isAdmin())
                 <a href="{{ route('products.index') }}" class="{{ request()->routeIs('products.*', 'categories.*', 'sub-categories.*', 'brands.*') ? 'active' : '' }}"><i class="fa-solid fa-boxes-stacked"></i><span>Item Master</span></a>
                 <a href="{{ route('inventory.index') }}" class="{{ request()->routeIs('inventory.*') ? 'active' : '' }}"><i class="fa-solid fa-warehouse"></i><span>Inventory</span></a>

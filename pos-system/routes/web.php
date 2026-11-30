@@ -8,6 +8,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeployController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\LiveStockController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseController;
@@ -55,6 +56,9 @@ Route::middleware(['auth', 'branch'])->group(function () {
     Route::get('/returns/new', [SaleReturnController::class, 'create'])->name('returns.create');
     Route::post('/returns', [SaleReturnController::class, 'store'])->name('returns.store');
     Route::get('/returns/{saleReturn}', [SaleReturnController::class, 'show'])->name('returns.show');
+
+    // ---- Live stock (all users, read-only) ----
+    Route::get('/live-stock', [LiveStockController::class, 'index'])->name('live-stock');
 
     // ---- Stock In by barcode scan (all users, phone friendly) ----
     Route::prefix('stock-in')->name('stock-in.')->group(function () {
