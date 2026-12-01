@@ -30,7 +30,7 @@
         <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Cost</th><th class="num">Total</th></tr></thead>
         <tbody>
         @foreach ($sale->items as $i => $it)
-            <tr><td>{{ $i + 1 }}</td><td>{{ $it->name }}</td><td class="num">{{ qty($it->qty) }} {{ $it->unit }}</td><td class="num">{{ money($it->unit_price) }}</td><td class="num muted">{{ money($it->cost_price) }}</td><td class="num">{{ money($it->line_total) }}</td></tr>
+            <tr><td>{{ $i + 1 }}</td><td>{{ $it->name }}@if ($it->warranty_from && $it->warranty_to)<br><small class="muted"><i class="fa-solid fa-shield-halved"></i> Warranty {{ \Illuminate\Support\Carbon::parse($it->warranty_from)->format('d/m/Y') }} - {{ \Illuminate\Support\Carbon::parse($it->warranty_to)->format('d/m/Y') }}</small>@endif</td><td class="num">{{ qty($it->qty) }} {{ $it->unit }}</td><td class="num">{{ money($it->unit_price) }}</td><td class="num muted">{{ money($it->cost_price) }}</td><td class="num">{{ money($it->line_total) }}</td></tr>
         @endforeach
         </tbody>
         <tfoot>

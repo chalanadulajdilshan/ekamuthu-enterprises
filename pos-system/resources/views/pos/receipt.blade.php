@@ -15,6 +15,7 @@
         td { padding: 1px 0; vertical-align: top; }
         .tot td { font-size: 13px; }
         .grand td { font-size: 16px; font-weight: bold; padding-top: 4px; }
+        .warr { font-size: 11px; font-weight: bold; }
         .void { border: 2px solid #000; text-align: center; font-weight: bold; font-size: 18px; margin: 6px 0; }
         .toolbar { text-align: center; margin: 14px 0; font-family: sans-serif; }
         .toolbar button { padding: 8px 18px; font-size: 14px; cursor: pointer; }
@@ -43,6 +44,9 @@
                 <td></td>
                 <td class="r">{{ number_format($it->line_total, 2) }}</td>
             </tr>
+            @if ($it->warranty_from && $it->warranty_to)
+                <tr><td colspan="3" class="warr">&nbsp;&nbsp;Warranty: {{ \Illuminate\Support\Carbon::parse($it->warranty_from)->format('d/m/Y') }} - {{ \Illuminate\Support\Carbon::parse($it->warranty_to)->format('d/m/Y') }}</td></tr>
+            @endif
         @endforeach
     </table>
     <hr>
@@ -68,6 +72,9 @@
     </table>
     <hr>
     <div class="c">Items: {{ $sale->item_count }}</div>
+    @if ($sale->items->contains(fn ($it) => $it->warranty_from && $it->warranty_to))
+        <div class="c" style="font-size:10.5px;margin-top:6px">Please keep this bill for warranty claims.</div>
+    @endif
     <div class="c" style="margin-top:6px">{{ $settings['receipt_footer'] }}</div>
     <div class="c" style="font-size:10px;margin-top:8px">Powered by Source Code</div>
 

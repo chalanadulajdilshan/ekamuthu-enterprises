@@ -48,9 +48,14 @@ class SaleService
     {
         // Merge duplicate lines of the same product + unit.
         $qtys = [];
+        $warranty = [];
         foreach ($data['items'] as $it) {
             $key = (int) $it['product_id'].':'.(int) ($it['unit_id'] ?? 0);
             $qtys[$key] = ($qtys[$key] ?? 0) + (float) $it['qty'];
+            // Warranty period for the line (from - to); the first one given wins on a merge.
+            if (! isset($warranty[$key]) && ! empty($it['warranty_from']) && ! empty($it['warranty_to'])) {
+                $warranty[$key] = [$it['warranty_from'], $it['warranty_to']];
+            }
         }
         $productIds = array_values(array_unique(array_map(fn ($k) => (int) explode(':', $k)[0], array_keys($qtys))));
 
@@ -74,6 +79,8 @@ class SaleService
                 'product_id' => $pid, 'unit' => $u['unit'], 'unit_factor' => $u['factor'],
                 'name' => $p->name, 'qty' => round($qty, 3), 'unit_price' => $price,
                 'cost_price' => $costRule ? Pricing::costFromSell($price) : round((float) $p->cost_price * $u['factor'], 2),
+                'warranty_from' => $warranty[$key][0] ?? null,
+                'warranty_to' => $warranty[$key][1] ?? null,
             ];
         }
 

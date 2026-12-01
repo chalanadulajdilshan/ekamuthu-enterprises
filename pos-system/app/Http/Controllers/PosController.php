@@ -154,6 +154,8 @@ class PosController extends Controller
             'items.*.product_id' => 'required|integer',
             'items.*.qty' => 'required|numeric|gt:0|max:999999',
             'items.*.unit_id' => 'nullable|integer',
+            'items.*.warranty_from' => 'nullable|date_format:Y-m-d|required_with:items.*.warranty_to',
+            'items.*.warranty_to' => 'nullable|date_format:Y-m-d|required_with:items.*.warranty_from|after_or_equal:items.*.warranty_from',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'discount_type' => 'required|in:percent,amount',
             'discount_value' => 'nullable|numeric|min:0',
@@ -207,6 +209,8 @@ class PosController extends Controller
             'items.*.id' => 'required|integer',
             'items.*.qty' => 'required|numeric|gt:0',
             'items.*.unit_id' => 'nullable|integer',
+            'items.*.warranty_from' => 'nullable|date_format:Y-m-d',
+            'items.*.warranty_to' => 'nullable|date_format:Y-m-d',
             'customer_id' => 'nullable|integer',
             'customer_name' => 'nullable|string|max:120',
             'discount_type' => 'nullable|in:percent,amount',
@@ -272,6 +276,7 @@ class PosController extends Controller
                 'id' => $p->id, 'code' => $p->code, 'name' => $p->name, 'unit' => $p->unit,
                 'price' => (float) $p->sell_price, 'stock' => (float) $p->stock, 'reorder' => (float) $p->reorder_level,
                 'units' => $pUnits, 'unit_id' => $u['id'] ?? null, 'qty' => (float) $l['qty'],
+                'warranty_from' => $l['warranty_from'] ?? null, 'warranty_to' => $l['warranty_to'] ?? null,
             ];
         })->values();
 

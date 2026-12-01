@@ -12,15 +12,15 @@
 </div>
 
 <div class="card card-pad">
-    <form class="filters" method="get">
-        <input class="input" name="q" value="{{ request('q') }}" placeholder="Name, code or barcode..." style="min-width:260px">
-        <select class="input" name="category">
+    <form class="filters" method="get" id="item-filters">
+        <input class="input" name="q" value="{{ request('q') }}" placeholder="Name, code or barcode..." style="min-width:260px" autocomplete="off" autofocus>
+        <select class="input" name="category" data-live>
             <option value="">All categories</option>
             @foreach ($categories as $c)
                 <option value="{{ $c->id }}" @selected(request('category') == $c->id)>{{ $c->name }}</option>
             @endforeach
         </select>
-        <select class="input" name="status">
+        <select class="input" name="status" data-live>
             <option value="">Active</option>
             <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
             <option value="all" @selected(request('status') === 'all')>All</option>
@@ -29,6 +29,7 @@
         @if (request()->hasAny(['q', 'category', 'status']))<a class="btn btn-ghost" href="{{ route('products.index') }}">Reset</a>@endif
     </form>
 
+    <div id="item-results">
     <div class="table-wrap">
         <table class="table">
             <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Brand</th><th>Barcode</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Stock</th><th class="num">Re-order</th><th>Status</th><th></th></tr></thead>
@@ -62,5 +63,55 @@
         </table>
     </div>
     {{ $products->links() }}
+    </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+  // Live search: refresh the item list as the user types (no Filter click needed).
+  const form = document.getElementById('item-filters');
+  const results = document.getElementById('item-results');
+  const q = form.querySelector('[name=q]');
+  let timer, ctrl;
+
+  // Keep the cursor at the end of any pre-filled search text.
+  q.setSelectionRange(q.value.length, q.value.length);
+
+  async function load(url) {
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    results.style.opacity = '.55';
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const fresh = doc.getElementById('item-results');
+      if (fresh) results.innerHTML = fresh.innerHTML;
+      history.replaceState(null, '', url);
+    } catch (e) {
+      if (e.name !== 'AbortError') console.error(e);
+    } finally {
+      results.style.opacity = '';
+    }
+  }
+
+  function search() {
+    const params = new URLSearchParams(new FormData(form));
+    for (const [k, v] of [...params]) if (!v) params.delete(k);
+    const qs = params.toString();
+    load(form.action.split('?')[0] + (qs ? '?' + qs : ''));
+  }
+
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 300); });
+  form.querySelectorAll('[data-live]').forEach(el => el.addEventListener('change', search));
+  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); search(); });
+
+  // Pagination links inside the results also load without a full page reload.
+  results.addEventListener('click', (e) => {
+    const a = e.target.closest('.pagination a, nav a[href*="page="]');
+    if (a) { e.preventDefault(); load(a.href); }
+  });
+})();
+</script>
+@endpush

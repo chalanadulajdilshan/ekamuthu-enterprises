@@ -334,7 +334,7 @@
     const newKey = `${it.id}:${u.unitId || 0}`;
     if (newKey === key) return;
     const other = state.items.find((i) => i.key === newKey);
-    if (other) { removeItem(key, false); setQty(newKey, other.qty + it.qty); return; }
+    if (other) { other.warranty = other.warranty || it.warranty || null; removeItem(key, false); setQty(newKey, other.qty + it.qty); return; }
     const room = r3((it.stock - inCart(it.id, key)) / u.factor);
     Object.assign(it, u, { key: newKey });
     if (!cfg.allowNegative && it.qty > room + 0.0005) {
@@ -377,7 +377,7 @@
     cartBody.innerHTML = state.items.map((it, i) => `
       <tr data-key="${it.key}" class="${it.key === flashId ? 'flash' : ''}">
         <td class="idx"><span>${i + 1}</span></td>
-        <td class="iname">${esc(it.name)}<small>${esc(it.code)}</small>${cartStock(it)}${unitPicker(it)}</td>
+        <td class="iname">${esc(it.name)}<small>${esc(it.code)}</small>${cartStock(it)}${unitPicker(it)}${warrantyBox(it)}</td>
         <td style="text-align:center">
           <div class="qty">
             <button type="button" data-a="dec" aria-label="Decrease">−</button>
@@ -416,7 +416,52 @@
       `<option value="${u.id}" ${String(u.id || '') === String(it.unitId || '') ? 'selected' : ''}>${esc(u.name)} · ${money(u.price)}</option>`).join('')}</select>`;
   }
 
+  // ---- Warranty on a line: tick it, then give the period (from - to). Printed on the bill.
+  const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => isoDate(new Date());
+  function addMonths(from, months) {
+    const [y, m, d] = String(from || today()).split('-').map(Number);
+    const dt = new Date(y, m - 1 + months, d);
+    if (dt.getDate() !== d) dt.setDate(0); // 31 Jan + 1 month -> 28/29 Feb, not 2/3 Mar
+    return isoDate(dt);
+  }
+  const W_PERIODS = [[1, '1M'], [3, '3M'], [6, '6M'], [12, '1Y'], [24, '2Y'], [36, '3Y']];
+
+  function warrantyBox(it) {
+    const w = it.warranty;
+    return `<div class="warr ${w ? 'on' : ''}">
+      <label class="warr-chk"><input type="checkbox" data-a="wchk" ${w ? 'checked' : ''}> <i class="fa-solid fa-shield-halved"></i> Warranty</label>
+      ${w ? `<div class="warr-dates">
+        <input type="date" data-a="wfrom" value="${esc(w.from || '')}" aria-label="Warranty from">
+        <span>to</span>
+        <input type="date" data-a="wto" value="${esc(w.to || '')}" min="${esc(w.from || '')}" aria-label="Warranty to">
+      </div>
+      <div class="warr-per">${W_PERIODS.map(([m, l]) => `<button type="button" data-a="wper" data-m="${m}">${l}</button>`).join('')}</div>` : ''}
+    </div>`;
+  }
+
+  // Lines with a ticked warranty must have a valid from - to range before payment.
+  function warrantyError() {
+    for (const it of state.items) {
+      const w = it.warranty;
+      if (!w) continue;
+      if (!w.from || !w.to) return `${it.name}: enter the warranty from and to dates`;
+      if (w.to < w.from) return `${it.name}: warranty "to" date is before the "from" date`;
+    }
+    return null;
+  }
+
   cartBody.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-a="wper"]');
+    if (p) {
+      const it = state.items.find((i) => i.key === p.closest('tr').dataset.key);
+      if (it?.warranty) {
+        it.warranty.from = it.warranty.from || today();
+        it.warranty.to = addMonths(it.warranty.from, +p.dataset.m);
+        commit();
+      }
+      return;
+    }
     const b = e.target.closest('[data-a]');
     if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
     const key = b.closest('tr').dataset.key;
@@ -429,6 +474,23 @@
     const key = e.target.closest('tr')?.dataset.key;
     if (e.target.dataset.a === 'qty') setQty(key, parseFloat(e.target.value));
     if (e.target.dataset.a === 'unit') setUnit(key, +e.target.value || null);
+    const it = state.items.find((i) => i.key === key);
+    if (!it) return;
+    if (e.target.dataset.a === 'wchk') {
+      it.warranty = e.target.checked ? { from: today(), to: addMonths(today(), 12) } : null;
+      commit();
+    }
+    if (it.warranty && e.target.dataset.a === 'wfrom') {
+      it.warranty.from = e.target.value;
+      const to = e.target.closest('tr').querySelector('input[data-a="wto"]');
+      if (to) to.min = e.target.value;
+      save();
+    }
+    if (it.warranty && e.target.dataset.a === 'wto') {
+      it.warranty.to = e.target.value;
+      if (it.warranty.from && it.warranty.to && it.warranty.to < it.warranty.from) toast('Warranty "to" date is before the "from" date', 'warn');
+      save();
+    }
   });
   cartBody.addEventListener('keydown', (e) => {
     if (e.target.dataset.a === 'qty' && e.key === 'Enter') { e.target.blur(); focusSearch(); }
@@ -601,6 +663,8 @@
       if (paid + 0.001 < t) { toast('Cash received is less than total', 'err'); $('tender').focus(); return; }
     }
     if (method === 'credit' && !state.customer) { toast('Select a customer for credit sales', 'err'); return; }
+    const wErr = warrantyError();
+    if (wErr) { toast(wErr, 'err', 5000); return; }
     const card = parseFloat($('splitCard').value) || 0;
     const bank = parseFloat($('splitBank').value) || 0;
     if (method === 'split') {
@@ -615,7 +679,8 @@
       const res = await api(cfg.checkoutUrl, {
         method: 'POST',
         body: {
-          items: state.items.map((i) => ({ product_id: i.id, qty: i.qty, unit_id: i.unitId || null })),
+          items: state.items.map((i) => ({ product_id: i.id, qty: i.qty, unit_id: i.unitId || null,
+            warranty_from: i.warranty?.from || null, warranty_to: i.warranty?.to || null })),
           customer_id: state.customer?.id || null,
           discount_type: state.discType,
           discount_value: Number(state.discVal) || 0,
@@ -665,7 +730,8 @@
       await api(cfg.heldUrl, {
         method: 'POST',
         body: {
-          items: state.items.map((i) => ({ id: i.id, qty: i.qty, unit_id: i.unitId || null })),
+          items: state.items.map((i) => ({ id: i.id, qty: i.qty, unit_id: i.unitId || null,
+            warranty_from: i.warranty?.from || null, warranty_to: i.warranty?.to || null })),
           customer_id: state.customer?.id || null,
           customer_name: state.customer?.name || null,
           discount_type: state.discType,
@@ -704,7 +770,8 @@
         const h = await api(`${cfg.heldUrl}/${r.dataset.recall}`);
         state = {
           items: h.items.map((p) => {
-            const line = normLine({ id: p.id, code: p.code, name: p.name, baseUnit: p.unit, basePrice: p.price, units: p.units || [], stock: p.stock, reorder: p.reorder, qty: p.qty });
+            const line = normLine({ id: p.id, code: p.code, name: p.name, baseUnit: p.unit, basePrice: p.price, units: p.units || [], stock: p.stock, reorder: p.reorder, qty: p.qty,
+              warranty: p.warranty_from && p.warranty_to ? { from: p.warranty_from, to: p.warranty_to } : null });
             return normLine(Object.assign(line, unitOf(line, p.unit_id)));
           }),
           heldId: h.id, discType: h.discount_type || 'percent', discVal: h.discount_value || 0,
