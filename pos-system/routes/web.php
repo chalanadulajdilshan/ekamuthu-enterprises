@@ -22,6 +22,7 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SaleReturnController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\ShopController;
 use App\Http\Controllers\StockInController;
 use App\Http\Controllers\SubCategoryController;
 use App\Http\Controllers\SupplierController;
@@ -33,6 +34,12 @@ Route::post('/_deploy', DeployController::class)
     ->withoutMiddleware([ValidateCsrfToken::class])
     ->middleware('throttle:3,1')
     ->name('deploy');
+
+// Public product catalogue (display only: no login, no cart, no selling).
+Route::middleware('throttle:120,1')->group(function () {
+    Route::get('/shop', [ShopController::class, 'index'])->name('shop');
+    Route::get('/shop/item/{id}', [ShopController::class, 'show'])->whereNumber('id')->name('shop.item');
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->name('login');
