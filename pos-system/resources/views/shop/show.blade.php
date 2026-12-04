@@ -66,7 +66,13 @@
 
         <div class="note">
             <i class="fa-solid fa-store"></i>
-            <div>Online ordering is not available yet. Visit the store@if ($phone !== '') or call <a href="tel:{{ preg_replace('/[^0-9+]/', '', $phone) }}">{{ $phone }}</a>@endif to buy this item.</div>
+            <div>
+                Online ordering is not available yet. Visit the store
+                @if ($phone !== '')
+                    or call <a href="tel:{{ preg_replace('/[^0-9+]/', '', $phone) }}">{{ $phone }}</a>
+                @endif
+                to buy this item.
+            </div>
         </div>
     </div>
 </section>
