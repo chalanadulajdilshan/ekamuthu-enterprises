@@ -39,9 +39,11 @@ class Setting extends Model
 
     public static function allValues(): array
     {
-        return Cache::rememberForever('settings.all', function () {
+        // DEFAULTS are merged on every read, not only inside the cache: a cache written by an
+        // older release (before a new setting existed) must not break pages that read it.
+        return array_merge(self::DEFAULTS, Cache::rememberForever('settings.all', function () {
             return array_merge(self::DEFAULTS, static::query()->pluck('value', 'key')->all());
-        });
+        }));
     }
 
     public static function val(string $key, $default = null)
