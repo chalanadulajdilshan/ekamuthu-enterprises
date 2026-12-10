@@ -28,8 +28,11 @@ class ShopController extends Controller
 
     public function home()
     {
+        // Best-looking items first: with a photo, then with a price, then in stock.
         $featured = Cache::remember('shop.home.featured.'.Cache::get('products.count.v', 0), 600, fn () => $this->baseQuery()
-            ->whereNotNull('products.image')->where('products.sell_price', '>', 0)
+            ->where(fn ($q) => $q->whereNotNull('products.image')->orWhere('products.sell_price', '>', 0))
+            ->orderByRaw('('.px('products').'.image IS NOT NULL) DESC')
+            ->orderByRaw('('.px('products').'.sell_price > 0) DESC')
             ->orderByRaw($this->inStockSql().' DESC')->orderByDesc('products.id')
             ->limit(8)->get());
 
@@ -49,7 +52,7 @@ class ShopController extends Controller
             'featured' => $featured,
             'stats' => $stats,
             'brands' => $brands,
-            'rentItems' => RentCatalog::pick(4),
+            'rentItems' => Cache::remember('shop.home.rent_items', 600, fn () => RentCatalog::pick(8)),
             'rentCategories' => RentCatalog::categories(),
         ]);
     }

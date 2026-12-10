@@ -122,6 +122,38 @@ class RentCatalog
         }, collect());
     }
 
+    /** "Scaffolding - පලංචි" -> ['Scaffolding', 'පලංචි'] (Sinhala part may be empty). */
+    public static function splitName(string $name): array
+    {
+        $parts = array_map('trim', explode(' - ', $name, 2));
+
+        return [$parts[0], $parts[1] ?? ''];
+    }
+
+    /** Font Awesome icon for an equipment type, picked from its English name. */
+    public static function icon(string $name): string
+    {
+        $n = strtolower($name);
+        foreach ([
+            'scaffold' => 'fa-building', 'column' => 'fa-cubes-stacked', 'compressor' => 'fa-wind',
+            'generator' => 'fa-bolt', 'pump' => 'fa-faucet-drip', 'mixer' => 'fa-trowel-bricks',
+            'ladder' => 'fa-stairs', 'drill' => 'fa-screwdriver-wrench', 'breaker' => 'fa-person-digging',
+            'rammer' => 'fa-person-digging', 'compactor' => 'fa-road-barrier', 'vibrator' => 'fa-wave-square',
+            'grinder' => 'fa-gear', 'cutter' => 'fa-scissors', 'chain block' => 'fa-link', 'chain saw' => 'fa-tree',
+            'jack' => 'fa-arrows-up-to-line', 'pallet' => 'fa-dolly', 'palet' => 'fa-dolly', 'pipe' => 'fa-grip-lines',
+            'plate' => 'fa-square', 'weld' => 'fa-fire-flame-curved', 'cool plant' => 'fa-fire-flame-curved',
+            'oil' => 'fa-oil-can', 'pressor' => 'fa-water', 'pressure' => 'fa-water', 'vacum' => 'fa-broom',
+            'vacuum' => 'fa-broom', 'polish' => 'fa-spray-can-sparkles', 'gun' => 'fa-gun', 'flasher' => 'fa-lightbulb',
+            'light' => 'fa-lightbulb', 'machin' => 'fa-gears',
+        ] as $key => $icon) {
+            if (str_contains($n, $key)) {
+                return $icon;
+            }
+        }
+
+        return 'fa-toolbox';
+    }
+
     /** Public URL of an equipment photo (stored by the main site in /uploads/equipment). */
     public static function imageUrl(?string $file): ?string
     {
