@@ -15,6 +15,19 @@ use Throwable;
  */
 class CompanyInfo
 {
+    /** Sri Lankan numbers in the usual local style: 94112710266 / +94 11 271 0266 -> 011 271 0266. */
+    public static function formatPhone(string $raw): string
+    {
+        $d = preg_replace('/\D/', '', $raw);
+        if (strlen($d) === 11 && str_starts_with($d, '94')) {
+            $d = '0'.substr($d, 2);
+        }
+
+        return strlen($d) === 10 && $d[0] === '0'
+            ? substr($d, 0, 3).' '.substr($d, 3, 3).' '.substr($d, 6)
+            : $raw; // anything else is shown exactly as entered
+    }
+
     public static function get(): object
     {
         static $info;
@@ -33,7 +46,7 @@ class CompanyInfo
         $s = Setting::allValues();
         $clean = fn ($v) => trim((string) $v);
         $erpPhones = $erp ? array_values(array_filter(array_map($clean, [$erp->mobile_number_1 ?? '', $erp->mobile_number_2 ?? '', $erp->mobile_number_3 ?? '']))) : [];
-        $phones = $erpPhones ?: array_values(array_filter([$clean($s['store_phone'])]));
+        $phones = array_map([self::class, 'formatPhone'], $erpPhones ?: array_values(array_filter([$clean($s['store_phone'])])));
         $logos = main_site_url().'/uploads/company-logos/';
 
         return $info = (object) [
