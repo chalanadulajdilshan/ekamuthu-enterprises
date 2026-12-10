@@ -36,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
 
         Paginator::defaultView('partials.pagination');
 
+        // Public website: company name / logo / contacts (ERP company profile, POS settings fallback).
+        View::composer('shop.*', fn ($view) => $view->with('company', \App\Services\CompanyInfo::get()));
+
         View::composer('*', function ($view) {
             static $settings;
             $settings ??= Setting::allValues();

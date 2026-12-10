@@ -1,5 +1,5 @@
 @php
-    $phone = trim((string) $settings['store_phone']);
+    $phone = $company->phone;
     $wa = wa_number($settings['site_whatsapp']);
 @endphp
 <div class="enquire">

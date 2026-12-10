@@ -3,16 +3,17 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Home') · {{ $settings['store_name'] }}</title>
-    <meta name="description" content="@yield('description', $settings['site_tagline'] ?: 'Browse the products and rent equipment available at '.$settings['store_name'].'.')">
+    <title>@yield('title', 'Home') · {{ $company->name }}</title>
+    <meta name="description" content="@yield('description', $settings['site_tagline'] ?: 'Browse the products and rent equipment available at '.$company->name.'.')">
+    @if ($company->favicon_url)<link rel="icon" href="{{ $company->favicon_url }}">@endif
     <link rel="stylesheet" href="{{ asset('vendor/fontawesome/css/all.min.css') }}">
     <link rel="stylesheet" href="{{ asset('css/shop.css') }}?v={{ filemtime(public_path('css/shop.css')) }}">
 </head>
 <body>
 @php
-    $phone = trim((string) $settings['store_phone']);
-    $address = trim((string) $settings['store_address']);
-    $email = trim((string) $settings['site_email']);
+    $phone = $company->phone;
+    $address = $company->address;
+    $email = $company->email;
     $hours = trim((string) $settings['site_hours']);
     $wa = wa_number($settings['site_whatsapp']);
     $tel = preg_replace('/[^0-9+]/', '', $phone);
@@ -22,12 +23,15 @@
 <header class="top">
     <div class="wrap top-row">
         <a class="logo" href="{{ route('shop.home') }}">
-            @if (file_exists(public_path('images/logo.png')))
-                <img src="{{ asset('images/logo.png') }}" alt="{{ $settings['store_name'] }}">
+            @if ($company->logo_url)
+                <span class="logo-img"><img src="{{ $company->logo_url }}" alt="{{ $company->name }} logo"
+                    onerror="this.parentNode.outerHTML='<span class=&quot;logo-mark&quot;><i class=&quot;fa-solid fa-screwdriver-wrench&quot;></i></span>'"></span>
+            @elseif (file_exists(public_path('images/logo.png')))
+                <span class="logo-img"><img src="{{ asset('images/logo.png') }}" alt="{{ $company->name }} logo"></span>
             @else
                 <span class="logo-mark"><i class="fa-solid fa-screwdriver-wrench"></i></span>
-                <span class="logo-name">{{ $settings['store_name'] }}</span>
             @endif
+            <span class="logo-name">{{ $company->name }}</span>
         </a>
         <form class="search" method="get" action="{{ request()->routeIs('shop.rent*') ? route('shop.rent') : route('shop') }}" role="search">
             <i class="fa-solid fa-magnifying-glass"></i>
@@ -58,14 +62,20 @@
 <footer class="foot" id="contact">
     <div class="wrap foot-grid">
         <div>
-            <b class="foot-title">{{ $settings['store_name'] }}</b>
+            <div class="foot-brand">
+                @if ($company->logo_url)<span class="logo-img"><img src="{{ $company->logo_url }}" alt="" onerror="this.parentNode.remove()"></span>@endif
+                <b class="foot-title">{{ $company->name }}</b>
+            </div>
             @if ($settings['site_tagline'])<p class="foot-text">{{ $settings['site_tagline'] }}</p>@endif
             <ul class="foot-list">
                 @if ($address !== '')<li><i class="fa-solid fa-location-dot"></i> {{ $address }}</li>@endif
-                @if ($phone !== '')<li><i class="fa-solid fa-phone"></i> <a href="tel:{{ $tel }}">{{ $phone }}</a></li>@endif
+                @foreach ($company->phones as $ph)
+                    <li><i class="fa-solid fa-phone"></i> <a href="tel:{{ preg_replace('/[^0-9+]/', '', $ph) }}">{{ $ph }}</a></li>
+                @endforeach
                 @if ($wa !== '')<li><i class="fa-brands fa-whatsapp"></i> <a href="https://wa.me/{{ $wa }}" target="_blank" rel="noopener">{{ $settings['site_whatsapp'] }}</a></li>@endif
                 @if ($email !== '')<li><i class="fa-solid fa-envelope"></i> <a href="mailto:{{ $email }}">{{ $email }}</a></li>@endif
                 @if ($hours !== '')<li><i class="fa-solid fa-clock"></i> {{ $hours }}</li>@endif
+                @if ($company->reg_no !== '')<li><i class="fa-solid fa-building"></i> Reg. No. {{ $company->reg_no }}</li>@endif
             </ul>
         </div>
         <div>
@@ -83,7 +93,7 @@
             <p class="foot-text">Online ordering is not available yet. Prices and availability can change, so visit or call the store to buy or to book equipment.</p>
         </div>
     </div>
-    <div class="wrap foot-copy">© {{ date('Y') }} {{ $settings['store_name'] }}</div>
+    <div class="wrap foot-copy">© {{ date('Y') }} {{ $company->name }}</div>
 </footer>
 
 @if ($wa !== '')

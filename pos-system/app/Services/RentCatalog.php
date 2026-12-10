@@ -128,9 +128,7 @@ class RentCatalog
         if (! $file) {
             return null;
         }
-        $main = preg_replace('#/pos-system$#', '', rtrim(url('/'), '/'));
-
-        return $main.'/uploads/equipment/'.rawurlencode($file);
+        return main_site_url().'/uploads/equipment/'.rawurlencode($file);
     }
 
     private static function base(): Builder

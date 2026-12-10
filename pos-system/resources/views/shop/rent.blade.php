@@ -1,7 +1,7 @@
 @extends('shop.layout')
 
 @section('title', ($current->name ?? 'Equipment').' for rent')
-@section('description', 'Equipment for rent at '.$settings['store_name'].': daily and monthly rates.')
+@section('description', 'Equipment for rent at '.$company->name.': daily and monthly rates.')
 
 @section('content')
 <div class="shop">

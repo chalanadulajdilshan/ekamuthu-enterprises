@@ -47,3 +47,11 @@ if (! function_exists('real_brand')) {
         return $brand && ! preg_match('/^(other|no|none|general)\b/i', trim($brand)) ? $brand : null;
     }
 }
+
+if (! function_exists('main_site_url')) {
+    /** Base URL of the main Ekamuthu site (the POS lives in its /pos-system sub-folder). */
+    function main_site_url(): string
+    {
+        return preg_replace('#/pos-system$#', '', rtrim(url('/'), '/'));
+    }
+}

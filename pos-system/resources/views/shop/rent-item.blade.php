@@ -1,7 +1,7 @@
 @extends('shop.layout')
 
 @section('title', $item->name.' for rent')
-@section('description', $item->name.' for rent at '.$settings['store_name'].'.')
+@section('description', $item->name.' for rent at '.$company->name.'.')
 
 @section('content')
 @php $cur = $settings['currency'] ?: 'LKR'; @endphp

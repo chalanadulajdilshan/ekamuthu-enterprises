@@ -10,9 +10,9 @@
     $tagline = $settings['site_tagline'] ?: ($rentOn
         ? 'Hardware, building materials and tools, plus equipment for rent.'
         : 'Hardware, building materials and tools.');
-    $phone = trim((string) $settings['store_phone']);
+    $phone = $company->phone;
     $wa = wa_number($settings['site_whatsapp']);
-    $address = trim((string) $settings['store_address']);
+    $address = $company->address;
     $hours = trim((string) $settings['site_hours']);
 @endphp
 
@@ -21,7 +21,7 @@
     <div class="wrap hero-row">
         <div class="hero-text">
             <span class="eyebrow">Welcome to</span>
-            <h1>{{ $settings['store_name'] }}</h1>
+            <h1>{{ $company->name }}</h1>
             <p class="lead">{{ $tagline }}</p>
             <div class="hero-cta">
                 <a class="btn-primary" href="{{ route('shop') }}"><i class="fa-solid fa-boxes-stacked"></i> Browse products</a>
@@ -29,9 +29,10 @@
                     <a class="btn-ghost" href="{{ route('shop.rent') }}"><i class="fa-solid fa-truck-pickup"></i> Equipment for rent</a>
                 @endif
             </div>
-            @if ($address !== '' || $hours !== '')
+            @if ($address !== '' || $hours !== '' || $phone !== '')
                 <p class="hero-meta">
                     @if ($address !== '')<span><i class="fa-solid fa-location-dot"></i> {{ $address }}</span>@endif
+                    @if ($phone !== '')<span><i class="fa-solid fa-phone"></i> {{ implode(' / ', $company->phones) }}</span>@endif
                     @if ($hours !== '')<span><i class="fa-solid fa-clock"></i> {{ $hours }}</span>@endif
                 </p>
             @endif
@@ -39,7 +40,9 @@
         <div class="hero-stats">
             <div class="stat"><b>{{ number_format($stats->products) }}</b><span>Products</span></div>
             <div class="stat"><b>{{ number_format($categories->count()) }}</b><span>Categories</span></div>
-            <div class="stat"><b>{{ number_format($stats->brands) }}</b><span>Brands</span></div>
+            @if ($stats->brands >= 5)
+                <div class="stat"><b>{{ number_format($stats->brands) }}</b><span>Brands</span></div>
+            @endif
             @if ($rentOn)
                 <div class="stat"><b>{{ number_format($rentCount) }}</b><span>Rent items</span></div>
             @endif
@@ -118,7 +121,7 @@
 {{-- ---------------------------------------------------------------- about --}}
 <section class="wrap block about">
     <div class="about-text">
-        <h2>About {{ $settings['store_name'] }}</h2>
+        <h2>About {{ $company->name }}</h2>
         @if (trim((string) $settings['site_about']) !== '')
             @foreach (preg_split('/\R{2,}/', trim($settings['site_about'])) as $para)
                 <p>{!! nl2br(e($para)) !!}</p>
@@ -129,7 +132,7 @@
     </div>
     <ul class="why">
         <li><i class="fa-solid fa-boxes-stacked"></i><div><b>Wide range</b><span>{{ number_format($stats->products) }} products across {{ $categories->count() }} categories.</span></div></li>
-        @if ($stats->brands > 0)
+        @if ($stats->brands >= 5)
             <li><i class="fa-solid fa-tags"></i><div><b>Trusted brands</b><span>Products from {{ number_format($stats->brands) }} brands.</span></div></li>
         @endif
         @if ($rentOn)

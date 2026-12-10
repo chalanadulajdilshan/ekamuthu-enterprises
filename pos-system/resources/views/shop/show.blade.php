@@ -1,7 +1,7 @@
 @extends('shop.layout')
 
 @section('title', $item->name)
-@section('description', $item->name.' – '.$item->category.' at '.$settings['store_name'].'.')
+@section('description', $item->name.' – '.$item->category.' at '.$company->name.'.')
 
 @section('content')
 @php
