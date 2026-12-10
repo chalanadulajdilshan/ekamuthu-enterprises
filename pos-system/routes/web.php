@@ -35,10 +35,13 @@ Route::post('/_deploy', DeployController::class)
     ->middleware('throttle:3,1')
     ->name('deploy');
 
-// Public product catalogue (display only: no login, no cart, no selling).
-Route::middleware('throttle:120,1')->group(function () {
-    Route::get('/shop', [ShopController::class, 'index'])->name('shop');
-    Route::get('/shop/item/{id}', [ShopController::class, 'show'])->whereNumber('id')->name('shop.item');
+// Public company website (display only: no login, no cart, no selling).
+Route::middleware('throttle:120,1')->prefix('shop')->group(function () {
+    Route::get('/', [ShopController::class, 'home'])->name('shop.home');
+    Route::get('/products', [ShopController::class, 'index'])->name('shop');
+    Route::get('/item/{id}', [ShopController::class, 'show'])->whereNumber('id')->name('shop.item');
+    Route::get('/rent', [ShopController::class, 'rent'])->name('shop.rent');
+    Route::get('/rent/{id}', [ShopController::class, 'rentItem'])->whereNumber('id')->name('shop.rent.item');
 });
 
 Route::middleware('guest')->group(function () {

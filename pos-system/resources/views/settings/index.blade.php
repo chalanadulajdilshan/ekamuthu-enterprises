@@ -27,6 +27,15 @@
             <div class="field" style="align-self:end"><label class="check"><input type="checkbox" name="recalc_costs" value="1"> Recalculate cost of all items now</label></div>
         </div>
         <p class="muted" style="margin-top:-6px;font-size:12.5px">e.g. 40 → an item sold at 1,000 costs 600, so profit is 40% of sales. Set 0 to use real GRN costs (weighted average) instead.</p>
+        <h3>Website <a href="{{ route('shop.home') }}" target="_blank" rel="noopener" style="font-size:13px;font-weight:400;margin-left:6px">Open website <i class="fa-solid fa-arrow-up-right-from-square"></i></a></h3>
+        <div class="field"><label class="lbl">Headline on home page</label><input class="input" name="site_tagline" value="{{ $settings['site_tagline'] }}" maxlength="150" placeholder="e.g. Hardware, building materials and equipment for rent"></div>
+        <div class="field"><label class="lbl">About the company</label><textarea class="input" name="site_about" rows="4" maxlength="2000" placeholder="A few lines about the business: since when, what you sell, where you are.">{{ $settings['site_about'] }}</textarea></div>
+        <div class="grid-3">
+            <div class="field"><label class="lbl">Email</label><input class="input" type="email" name="site_email" value="{{ $settings['site_email'] }}" maxlength="100"></div>
+            <div class="field"><label class="lbl">WhatsApp number</label><input class="input" name="site_whatsapp" value="{{ $settings['site_whatsapp'] }}" maxlength="30" placeholder="e.g. 0771234567"></div>
+            <div class="field"><label class="lbl">Opening hours</label><input class="input" name="site_hours" value="{{ $settings['site_hours'] }}" maxlength="150" placeholder="e.g. Mon–Sat 8.00am–6.00pm"></div>
+        </div>
+        <div class="field"><label class="check"><input type="checkbox" name="site_hide_unpriced" value="1" @checked($settings['site_hide_unpriced'] === '1')> Hide items with no selling price from the website</label></div>
         <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Settings</button>
     </form>
 

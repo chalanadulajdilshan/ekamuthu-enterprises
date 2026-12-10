@@ -64,6 +64,24 @@ return [
             ]) : [],
         ],
 
+        // READ-ONLY link to the main Ekamuthu system's database (rent equipment for the
+        // public website). The POS never writes here. Leave RENT_DB_PASSWORD unset on a
+        // server where the website should not show rent items.
+        'rent' => [
+            'driver' => 'mysql',
+            'host' => env('RENT_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('RENT_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('RENT_DB_DATABASE', 'ekamuthu-enterprises'),
+            'username' => env('RENT_DB_USERNAME', 'root'),
+            'password' => env('RENT_DB_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => false,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? [PDO::ATTR_TIMEOUT => 3] : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

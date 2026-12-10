@@ -84,6 +84,8 @@ jobs:
           DB_PASSWORD: ${{ secrets.POS_DB_PASSWORD }}
           DEPLOY_TOKEN: ${{ secrets.POS_DEPLOY_TOKEN }}
           ADMIN_PASSWORD: ${{ secrets.POS_ADMIN_PASSWORD }}
+          # Optional: main Ekamuthu DB password. Without it the public website hides rent equipment.
+          RENT_DB_PASSWORD: ${{ secrets.MAIN_DB_PASSWORD }}
         run: |
           umask 077
           {
@@ -103,6 +105,10 @@ jobs:
             printf "DB_USERNAME='%s'\n" "$DB_USERNAME"
             printf "DB_PASSWORD='%s'\n" "$DB_PASSWORD"
             echo 'DB_PREFIX='
+            # Read-only link to the main system's DB: rent equipment on the public website (/shop).
+            echo "RENT_DB_DATABASE='chalcepi_ekamuthu-enterprises'"
+            echo "RENT_DB_USERNAME='chalcepi_ekamuthu-enterprises'"
+            printf "RENT_DB_PASSWORD='%s'\n" "$RENT_DB_PASSWORD"
             echo 'SESSION_DRIVER=file'
             echo 'SESSION_LIFETIME=720'
             echo 'SESSION_COOKIE=ekamuthu_pos_session'

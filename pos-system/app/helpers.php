@@ -29,3 +29,21 @@ if (! function_exists('money')) {
         return number_format((float) $n, 2);
     }
 }
+
+if (! function_exists('wa_number')) {
+    /** WhatsApp number for wa.me links: digits only, Sri Lankan 07x... -> 947x... ('' when not set). */
+    function wa_number(?string $raw): string
+    {
+        $n = preg_replace('/\D/', '', (string) $raw);
+
+        return str_starts_with($n, '0') ? '94'.substr($n, 1) : $n;
+    }
+}
+
+if (! function_exists('real_brand')) {
+    /** Brand name worth showing a customer; null for placeholders like "Other brand" / "No brand". */
+    function real_brand(?string $brand): ?string
+    {
+        return $brand && ! preg_match('/^(other|no|none|general)\b/i', trim($brand)) ? $brand : null;
+    }
+}

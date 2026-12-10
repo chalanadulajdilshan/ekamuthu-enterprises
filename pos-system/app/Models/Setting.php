@@ -28,6 +28,13 @@ class Setting extends Model
         'products_per_page' => '10',
         'allow_negative_stock' => '0',
         'cost_from_sell_pct' => '40',
+        // Public website (/shop)
+        'site_tagline' => '',
+        'site_about' => '',
+        'site_email' => '',
+        'site_whatsapp' => '',
+        'site_hours' => '',
+        'site_hide_unpriced' => '0',
     ];
 
     public static function allValues(): array

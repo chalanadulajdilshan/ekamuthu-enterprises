@@ -6,7 +6,6 @@
 @section('content')
 @php
     $cur = $settings['currency'] ?: 'LKR';
-    $phone = trim((string) $settings['store_phone']);
 @endphp
 
 <nav class="crumbs" aria-label="Breadcrumb">
@@ -28,7 +27,7 @@
     </div>
 
     <div class="detail-info">
-        @if ($item->brand)<div class="meta">{{ $item->brand }}</div>@endif
+        @if (real_brand($item->brand))<div class="meta">{{ $item->brand }}</div>@endif
         <h1>{{ $item->name }}</h1>
         <div class="code">Item code: {{ $item->code }}</div>
 
@@ -60,20 +59,11 @@
 
         <dl class="facts">
             <dt>Category</dt><dd>{{ $item->category }}@if ($item->sub_category) · {{ $item->sub_category }}@endif</dd>
-            @if ($item->brand)<dt>Brand</dt><dd>{{ $item->brand }}</dd>@endif
+            @if (real_brand($item->brand))<dt>Brand</dt><dd>{{ $item->brand }}</dd>@endif
             <dt>Sold by</dt><dd>{{ $item->unit }}</dd>
         </dl>
 
-        <div class="note">
-            <i class="fa-solid fa-store"></i>
-            <div>
-                Online ordering is not available yet. Visit the store
-                @if ($phone !== '')
-                    or call <a href="tel:{{ preg_replace('/[^0-9+]/', '', $phone) }}">{{ $phone }}</a>
-                @endif
-                to buy this item.
-            </div>
-        </div>
+        @include('shop._enquire', ['about' => $item->name.' ('.$item->code.')', 'verb' => 'buy this item'])
     </div>
 </section>
 

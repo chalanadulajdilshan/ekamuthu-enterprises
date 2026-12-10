@@ -32,8 +32,17 @@ class SettingController extends Controller
             'receipt_footer' => 'nullable|string|max:255',
             'products_per_page' => 'required|integer|min:5|max:60',
             'cost_from_sell_pct' => 'required|numeric|min:0|max:99',
+            'site_tagline' => 'nullable|string|max:150',
+            'site_about' => 'nullable|string|max:2000',
+            'site_email' => 'nullable|email|max:100',
+            'site_whatsapp' => 'nullable|string|max:30',
+            'site_hours' => 'nullable|string|max:150',
         ]);
         $data['allow_negative_stock'] = $request->boolean('allow_negative_stock') ? '1' : '0';
+        $data['site_hide_unpriced'] = $request->boolean('site_hide_unpriced') ? '1' : '0';
+        foreach (['site_tagline', 'site_about', 'site_email', 'site_whatsapp', 'site_hours'] as $k) {
+            $data[$k] = (string) ($data[$k] ?? '');
+        }
         Setting::store($data);
 
         // Re-price every item's cost with the new rule (past bills keep the cost they were sold at).
