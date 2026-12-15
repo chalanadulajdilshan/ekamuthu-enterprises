@@ -203,7 +203,16 @@ include 'auth.php';
                                             </select>
                                             <small class="text-muted">මාසය සහ දිනයන් පරාසය එකට යෙදේ.</small>
                                         </div>
-                                        <div class="col-md-4 d-flex align-items-end flex-wrap gap-2">
+                                        <div class="col-md-2">
+                                            <label class="form-label">තත්ත්වය</label>
+                                            <select id="status_filter" class="form-select">
+                                                <option value="not_returned" selected>Not Returned</option>
+                                                <option value="returned">Returned</option>
+                                                <option value="all">All</option>
+                                            </select>
+                                            <small class="text-muted">All = Returned සහ Not Returned දෙකම.</small>
+                                        </div>
+                                        <div class="col-md-12 d-flex align-items-end flex-wrap gap-2">
                                             <button id="generateBtn" class="btn btn-primary"><i class="uil uil-file-alt"></i> වාර්තාව සකසන්න</button>
                                             <button id="printBtn" class="btn btn-success"><i class="uil uil-print"></i> මුද්‍රණය (විස්තර)</button>
                                             <button id="printSummaryBtn" class="btn btn-outline-success"><i class="uil uil-print"></i> මුද්‍රණය (සාරාංශය)</button>

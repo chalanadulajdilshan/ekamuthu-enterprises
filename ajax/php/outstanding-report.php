@@ -175,6 +175,11 @@ if ($action === 'get_outstanding_report') {
     $fromDateRaw = $_POST['from_date'] ?? '';
     $toDateRaw = $_POST['to_date'] ?? '';
     $monthFilterRaw = $_POST['month_filter'] ?? '';
+    // Status filter: not_returned (default), returned, all
+    $statusFilter = $_POST['status_filter'] ?? 'not_returned';
+    if (!in_array($statusFilter, ['not_returned', 'returned', 'all'], true)) {
+        $statusFilter = 'not_returned';
+    }
 
     $fromDate = null;
     $toDate = null;
@@ -683,6 +688,14 @@ if ($action === 'get_outstanding_report') {
         // (not fully returned). Calculation is unchanged; this only widens the
         // filter so on-rent bills also appear in the outstanding list.
         if ($balance <= 0 && $allItemsReturned) {
+            continue;
+        }
+
+        // Status filter (default: only bills with items still on rent)
+        if ($statusFilter === 'not_returned' && $allItemsReturned) {
+            continue;
+        }
+        if ($statusFilter === 'returned' && !$allItemsReturned) {
             continue;
         }
 

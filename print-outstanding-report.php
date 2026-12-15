@@ -5,6 +5,11 @@ include 'auth.php';
 $customerId = isset($_GET['customer_id']) && !empty($_GET['customer_id']) ? (int)$_GET['customer_id'] : 0;
 $searchTerm = isset($_GET['q']) ? trim($_GET['q']) : '';
 $isSummary = isset($_GET['summary']) && $_GET['summary'] == '1';
+// Status filter: not_returned (default), returned, all
+$statusFilter = $_GET['status_filter'] ?? 'not_returned';
+if (!in_array($statusFilter, ['not_returned', 'returned', 'all'], true)) {
+    $statusFilter = 'not_returned';
+}
 
 // Date range filters (align with UI)
 $fromDate = null;
@@ -69,6 +74,7 @@ $ensureSummary = function (&$rentSummary, $row) use (&$customerFilterName, $cust
             'recorded_paid' => 0,
             'projected_outstanding' => 0,
             'damage_total' => 0,
+            'has_pending' => false,
             'recorded_details' => [],
             'payments' => []
         ];
@@ -136,6 +142,10 @@ if ($projectedResult) {
             continue;
         }
 
+        // Item still on rent -> bill is Not Returned (same rule as the on-screen report)
+        $rentId = $ensureSummary($rentSummary, $row);
+        $rentSummary[$rentId]['has_pending'] = true;
+
         $perUnitDaily = floatval($row['per_unit_daily']);
 
         // Outstanding is charged only for the exact days used (rental date -> today/to_date),
@@ -146,7 +156,6 @@ if ($projectedResult) {
             continue;
         }
 
-        $rentId = $ensureSummary($rentSummary, $row);
         $rentSummary[$rentId]['projected_outstanding'] += $projectedAmount;
     }
 }
@@ -349,18 +358,26 @@ foreach ($rentSummary as $rentId => $summary) {
     $totalPaid = $recordedPaid + $paymentReceiptsTotal + $nonInitialDepositTotal;
     $balance = max(0, $totalCharges - $totalPaid);
 
-    // Only include rows with pending balance
-    if ($balance <= 0) {
+    // Status from item returns (same rule as the on-screen report)
+    $hasPending = !empty($summary['has_pending']);
+    $statusLabel = $hasPending ? 'Not Returned' : 'Returned';
+
+    // Include rows with a pending balance, or with items still on rent
+    if ($balance <= 0 && !$hasPending) {
+        continue;
+    }
+
+    // Status filter (default: only bills with items still on rent)
+    if ($statusFilter === 'not_returned' && !$hasPending) {
+        continue;
+    }
+    if ($statusFilter === 'returned' && $hasPending) {
         continue;
     }
 
     // Total rent shown equals charges (deposits not added)
     $totalRent = $totalCharges;
     $rentPlusInitial = $totalRent + $initialDepositTotal;
-
-    $statusLabel = (isset($summary['rent_status']) && strtolower($summary['rent_status']) === 'returned')
-        ? 'Returned'
-        : 'Not Returned';
 
     $data[] = [
         'bill_number' => $summary['bill_number'],
@@ -603,6 +620,9 @@ if ($customerId > 0 && empty($customerFilterName)) {
                             දිනයන් පරාසය: <strong><?php echo ($fromDate ?: '...') . ' සිට ' . ($toDate ?: '...'); ?></strong>
                         </span>
                     <?php endif; ?>
+                    <span class="report-subtitle">
+                        තත්ත්වය: <strong><?php echo $statusFilter === 'all' ? 'All (Returned + Not Returned)' : ($statusFilter === 'returned' ? 'Returned' : 'Not Returned'); ?></strong>
+                    </span>
                     <?php if (!empty($customerFilterName)): ?>
                         <span class="report-subtitle">
                             Customer: <strong><?php echo $customerFilterName; ?></strong>

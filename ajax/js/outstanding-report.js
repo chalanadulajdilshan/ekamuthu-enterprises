@@ -23,6 +23,11 @@ $(document).ready(function () {
         loadReport();
     });
 
+    // Status filter: Not Returned (default) / Returned / All
+    $('#status_filter').change(function () {
+        loadReport();
+    });
+
     // Print Report (detailed)
     $('#printBtn').click(function () {
         openPrintWindow(false);
@@ -223,6 +228,7 @@ function loadReport() {
     var fromDate = $('#from_date').val();
     var toDate = $('#to_date').val();
     var monthFilter = $('#month_filter').val();
+    var statusFilter = $('#status_filter').val() || 'not_returned';
 
     if ($.fn.DataTable.isDataTable('#reportTable')) {
         $('#reportTable').DataTable().destroy();
@@ -240,7 +246,8 @@ function loadReport() {
                 customer_id: customerId,
                 from_date: fromDate,
                 to_date: toDate,
-                month_filter: monthFilter
+                month_filter: monthFilter,
+                status_filter: statusFilter
             },
             "dataSrc": function (json) {
                 // Update top summary cards if API provided totals
@@ -402,6 +409,7 @@ function openPrintWindow(isSummary) {
     var fromDate = $('#from_date').val();
     var toDate = $('#to_date').val();
     var monthFilter = $('#month_filter').val();
+    var statusFilter = $('#status_filter').val() || 'not_returned';
     var url = 'print-outstanding-report.php';
     var searchTerm = '';
 
@@ -422,6 +430,7 @@ function openPrintWindow(isSummary) {
     if (monthFilter) {
         params.push('month_filter=' + encodeURIComponent(monthFilter));
     }
+    params.push('status_filter=' + encodeURIComponent(statusFilter));
     if (searchTerm) {
         params.push('q=' + encodeURIComponent(searchTerm));
     }
