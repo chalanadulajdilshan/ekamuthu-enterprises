@@ -1,0 +1,101 @@
+{
+  "items": [
+    {
+      "product_code": "SYN-NINE-01",
+      "description": "Synthetic reconciliation item 1",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.8
+    },
+    {
+      "product_code": "SYN-NINE-02",
+      "description": "Synthetic reconciliation item 2",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-03",
+      "description": "Synthetic reconciliation item 3",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-04",
+      "description": "Synthetic reconciliation item 4",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-05",
+      "description": "Synthetic reconciliation item 5",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-06",
+      "description": "Synthetic reconciliation item 6",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-07",
+      "description": "Synthetic reconciliation item 7",
+      "quantity": 1,
+      "unit_price": 550.0,
+      "gross_unit_price": 550.0,
+      "discount_percentage": 55,
+      "discount_amount": 302.5,
+      "line_total": 247.5
+    },
+    {
+      "product_code": "SYN-NINE-08",
+      "description": "Synthetic reconciliation item 8",
+      "quantity": 1,
+      "unit_price": 810.0,
+      "gross_unit_price": 810.0,
+      "discount_percentage": 55,
+      "discount_amount": 445.5,
+      "line_total": 364.5
+    },
+    {
+      "product_code": null,
+      "description": "Synthetic reconciliation item 9",
+      "quantity": 1,
+      "unit_price": 475.0,
+      "gross_unit_price": 475.0,
+      "discount_percentage": 35,
+      "discount_amount": 166.25,
+      "line_total": 308.75
+    }
+  ],
+  "financials": {
+    "gross_subtotal": 5135.0,
+    "total_discount": 2729.25,
+    "net_subtotal": 2405.75,
+    "grand_total": 2405.75
+  },
+  "payment_note": "Synthetic payment note"
+}

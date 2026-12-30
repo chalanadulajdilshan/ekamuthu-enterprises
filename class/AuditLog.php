@@ -31,15 +31,17 @@ class AuditLog
 
     public function create()
     {
+        $db = Database::getInstance();
+        $escape = static function ($value) use ($db) {
+            return $db->escapeString((string) ($value ?? ''));
+        };
         $query = "INSERT INTO `audit_log` (
              `ref_id`, `ref_code`, `action`, `description`, `user_id`, `created_at`
         ) VALUES (
-            '$this->ref_id', '$this->ref_code', '$this->action', '$this->description', '$this->user_id', NOW()
+            '" . (int) $this->ref_id . "', '{$escape($this->ref_code)}', '{$escape($this->action)}', '{$escape($this->description)}', '" . (int) $this->user_id . "', NOW()
         )";
 
  
-
-        $db = Database::getInstance();
         $result = $db->readQuery($query);
 
         if ($result) {

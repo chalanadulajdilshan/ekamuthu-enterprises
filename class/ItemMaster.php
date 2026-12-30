@@ -48,26 +48,80 @@ class ItemMaster
         }
     }
 
+    public static function receivingUnits(?string $note): ?array
+    {
+        $units = json_decode($note ?? '', true)['arn_units'] ?? null;
+        if (!is_array($units)) return null;
+        if (empty($units['invoiceUnit']) || empty($units['stockUnit'])
+            || !is_int($units['factor'] ?? null) || $units['factor'] < 1) {
+            throw new InvalidArgumentException('Invalid Item Master receiving units.');
+        }
+        return $units;
+    }
+
+    public $department_id;
+    public $barcode;
+
     public function create()
     {
-        $query = "INSERT INTO `item_master` (
-    `code`, `name`, `brand`, `size`, `pattern`, `group`, `category`, 
-     `re_order_level`, `re_order_qty`, `stock_type`, `note`,`list_price`,`invoice_price`,`discount`, `is_active`
-) VALUES (
-    '$this->code', '$this->name', '$this->brand', '$this->size', '$this->pattern', '$this->group',
-    '$this->category',  '$this->re_order_level', '$this->re_order_qty',
-     '$this->stock_type', '$this->note', '$this->list_price', '$this->invoice_price', '$this->discount', '$this->is_active'
-)";
+        $connection = Database::getInstance()->DB_CON;
+        $statement = $connection->prepare('INSERT INTO item_master
+            (code, name, brand, size, pattern, `group`, category, re_order_level, re_order_qty,
+             stock_type, note, list_price, invoice_price, discount, is_active, department_id, barcode)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$this->code, $this->name, $this->brand, $this->size, $this->pattern,
+            (int)$this->group, $this->category, (int)$this->re_order_level, (int)$this->re_order_qty,
+            (int)$this->stock_type, $this->note, $this->list_price, $this->invoice_price,
+            (float)$this->discount, $this->is_active, $this->department_id, $this->barcode]);
+        return $statement->insert_id;
+    }
 
-
-
+    // Both the original form and scanner use this lock because the catalog has no unique code index.
+    public static function register(array $fields, int $userId): int
+    {
         $db = Database::getInstance();
-        $result = $db->readQuery($query);
-
-        if ($result) {
-            return mysqli_insert_id($db->DB_CON);
-        } else {
-            return false;
+        $conn = $db->DB_CON;
+        $item = new self();
+        foreach (['code','name','brand','size','pattern','group','category','list_price','invoice_price',
+                  're_order_level','re_order_qty','stock_type','note','discount'] as $key) {
+            $item->$key = trim((string)($fields[$key] ?? ''));
+        }
+        $item->department_id = $fields['department_id'] ?? null;
+        $item->barcode = trim($fields['barcode'] ?? '');
+        if ($item->barcode === '') $item->barcode = null;
+        $item->is_active = isset($fields['is_active']) ? 1 : 0;
+        if ($item->code === '' || mb_strlen($item->code) > 20 || $item->name === '' || mb_strlen($item->name) > 255) {
+            throw new InvalidArgumentException('Enter a code (up to 20 characters) and item name (up to 255).');
+        }
+        if (!$conn->query("SELECT GET_LOCK('item_master.register', 5)")->fetch_row()[0]) {
+            throw new RuntimeException('Catalog busy');
+        }
+        try {
+            $conn->begin_transaction();
+            $db->transactionActive = true;
+            $check = $conn->prepare('SELECT id FROM item_master WHERE TRIM(code) = ? OR TRIM(name) = ? OR barcode = ? LIMIT 1');
+            $check->execute([$item->code, $item->name, $item->barcode]);
+            if ($check->get_result()->num_rows) {
+                throw new InvalidArgumentException('Item code, name or barcode already exists. Select the existing product.');
+            }
+            $id = $item->create();
+            $audit = new AuditLog(null);
+            $audit->ref_id = $id;
+            $audit->ref_code = $item->code;
+            $audit->action = 'CREATE';
+            $audit->description = 'CREATE ITEM NO #' . $item->code;
+            $audit->user_id = $userId;
+            if (!$id || !$audit->create() || !(new DocumentTracking(null))->incrementDocumentId('item')) {
+                throw new RuntimeException('Item registration failed');
+            }
+            $conn->commit();
+            return $id;
+        } catch (Throwable $error) {
+            $conn->rollback();
+            throw $error;
+        } finally {
+            $db->transactionActive = false;
+            $conn->query("SELECT RELEASE_LOCK('item_master.register')");
         }
     }
 

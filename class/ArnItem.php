@@ -4,6 +4,7 @@ class ArnItem
 {
     public $id;
     public $arn_id;
+    public $pi_no;
     public $item_code;
     public $order_qty;
     public $received_qty;
@@ -57,14 +58,15 @@ class ArnItem
     public function create()
     {
         $db = Database::getInstance();
+        $piNo = $db->escapeString((string) ($this->pi_no ?? ''));
         $query = "INSERT INTO `arn_items` (
-            `arn_id`, `item_code`, `order_qty`, `received_qty`,
+            `arn_id`, `pi_no`, `item_code`, `order_qty`, `received_qty`,
             `discount_1`, `discount_2`, `discount_3`, `discount_4`, `discount_5`, `discount_6`, `discount_7`, `discount_8`, `final_cost`, `unit_total`,
-            `list_price`,`invoice_price`,   `created_at`
+            `list_price`, `invoice_price`, `is_cancelled`, `created_at`
         ) VALUES (
-            '{$this->arn_id}', '{$this->item_code}', '{$this->order_qty}', '{$this->received_qty}',
-            '{$this->discount_1}', '{$this->discount_2}', '{$this->discount_3}', '{$this->discount_4}', '{$this->discount_5}', '{$this->discount_6}', '{$this->discount_7}', '{$this->discount_8}', '{$this->final_cost}', '{$this->unit_total}',
-            '{$this->list_price}', '{$this->invoice_price}',   NOW()
+            '" . (int) $this->arn_id . "', '{$piNo}', '" . (int) $this->item_code . "', '" . (int) $this->order_qty . "', '" . (float) $this->received_qty . "',
+            '" . (float) $this->discount_1 . "', '" . (float) $this->discount_2 . "', '" . (float) $this->discount_3 . "', '" . (float) $this->discount_4 . "', '" . (float) $this->discount_5 . "', '" . (float) $this->discount_6 . "', '" . (float) $this->discount_7 . "', '" . (float) $this->discount_8 . "', '" . (float) $this->final_cost . "', '" . (float) $this->unit_total . "',
+            '" . (float) $this->list_price . "', '" . (float) $this->invoice_price . "', '" . (int) ($this->is_cancelled ?? 0) . "', NOW()
         )";
 
 

@@ -1,0 +1,24 @@
+Versioned layout addendum for Astra extraction V3. Apply these rules in addition to
+all V3 safeguards; do not weaken source fidelity, handwriting review, or transaction
+preservation.
+
+Before reading product values, map each printed table's visible headings from left to
+right and identify the column boundaries for gross or net rate, discount percentage,
+discount amount, tax, and gross or net line amount. Repeat this mapping for each table
+and page when headings or layout change. Follow the actual cell alignment through
+wrapped headings, ruled lines, spacing, folds, and shifted columns; never copy a value
+from an adjacent row or rely on a supplier's usual layout.
+
+Only populate discount_percentage when a visible percentage is aligned to a discount
+column whose heading or printed percent sign establishes that unit. Only populate
+discount_amount when the heading or currency-marked cell establishes a monetary
+discount. Never infer a printed discount from gross and net arithmetic, repeated
+patterns, or the invoice total. Preserve an unclear discount cell in
+discount_unclassified, leave both typed discount fields null, and mark the row for
+review.
+
+Use arithmetic only after transcription to flag a conflict; never use it to choose a
+column, repair a reading, or replace a printed value. When headings or cell alignment
+leave a financial field ambiguous, preserve the visible raw fragment and add
+document.field_evidence with the affected field, row, page, alternatives, and the
+specific layout ambiguity. Keep the captured rate and amount basis distinct.

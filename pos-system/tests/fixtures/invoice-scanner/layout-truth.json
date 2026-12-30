@@ -1,0 +1,125 @@
+{
+  "columns": [
+    "code",
+    "description",
+    "unit",
+    "quantity",
+    "rate",
+    "percent",
+    "discount",
+    "amount"
+  ],
+  "rows": [
+    [
+      "0001",
+      "Sample elbow 50 NOS 20mm 1/2\"",
+      "PKT",
+      "2",
+      "270.00",
+      "55",
+      "297.00",
+      "243.00"
+    ],
+    [
+      "SYN-ITEM-002",
+      "Sample socket 50 NOS 20mm 1/2\"",
+      "PKT",
+      "2",
+      "250.00",
+      "55",
+      "275.00",
+      "225.00"
+    ],
+    [
+      "SYN-ITEM-003",
+      "Sample valve socket 50 NOS 20mm 1/2\"",
+      "PKT",
+      "2",
+      "350.00",
+      "55",
+      "385.00",
+      "315.00"
+    ],
+    [
+      "SYN-ITEM-004",
+      "Sample faucet socket 50 NOS 20mm 1/2\"",
+      "PKT",
+      "2",
+      "315.00",
+      "55",
+      "346.50",
+      "283.50"
+    ],
+    [
+      "SYN-ITEM-005",
+      "Sample socket 25 NOS 32mm 1\"",
+      "PKT",
+      "2",
+      "282.50",
+      "55",
+      "310.75",
+      "254.25"
+    ],
+    [
+      "SYN-ITEM-006",
+      "Sample elbow 25 NOS 32mm 1\"",
+      "PKT",
+      "2",
+      "307.50",
+      "55",
+      "338.25",
+      "276.75"
+    ],
+    [
+      "SYN-ITEM-007",
+      "Sample socket 5 NOS 63mm 2\"",
+      "PKT",
+      "2",
+      "212.50",
+      "55",
+      "233.75",
+      "191.25"
+    ],
+    [
+      "SYN-ITEM-008",
+      "Sample elbow 5 NOS 63mm 2\"",
+      "PKT",
+      "2",
+      "342.50",
+      "55",
+      "376.75",
+      "308.25"
+    ],
+    [
+      "SYN-ITEM-009",
+      "Sample adhesive 25Gm",
+      "NOS",
+      "25",
+      "19.00",
+      "35",
+      "166.25",
+      "308.75"
+    ]
+  ],
+  "invoice": "SYN-INV-001",
+  "date": "2026-12-01",
+  "order": "SYN-PO-01",
+  "customer": "Example Buyer Ltd",
+  "address": "10 Example Road, Sample City",
+  "supplier": null,
+  "due": null,
+  "currency": "Rs. Cts.",
+  "candidate": "SYN-REF-03",
+  "delivery": "SYN-REF-03",
+  "references": [
+    "SYN-REF-01",
+    "SYN-REF-02"
+  ],
+  "quantity": "41.00",
+  "gross": "5135.00",
+  "discount": "2729.25",
+  "net": "2405.75",
+  "difference": "0.00",
+  "vat": null,
+  "charges": null
+}

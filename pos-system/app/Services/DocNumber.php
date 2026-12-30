@@ -7,17 +7,21 @@ use Illuminate\Support\Facades\DB;
 /**
  * Gap-free, race-safe document numbers (bills, purchases).
  *
- * Uses MySQL's LAST_INSERT_ID(expr) trick: the UPDATE increments the counter and
- * row-locks it until the surrounding transaction commits, so two cashiers can
- * never receive the same bill number – and it costs a single round trip.
+ * Uses MySQL's LAST_INSERT_ID(expr) trick for one-round-trip reservations.
+ * Other drivers use an atomic increment inside the surrounding transaction.
  */
 class DocNumber
 {
     public static function next(string $key, string $prefix, int $pad = 6): string
     {
         DB::table('doc_sequences')->insertOrIgnore(['key' => $key, 'last_no' => 0]);
-        DB::update('UPDATE '.px('doc_sequences').' SET last_no = LAST_INSERT_ID(last_no + 1) WHERE `key` = ?', [$key]);
-        $n = (int) DB::selectOne('SELECT LAST_INSERT_ID() AS n')->n;
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::update('UPDATE '.px('doc_sequences').' SET last_no = LAST_INSERT_ID(last_no + 1) WHERE `key` = ?', [$key]);
+            $n = (int) DB::selectOne('SELECT LAST_INSERT_ID() AS n')->n;
+        } else {
+            DB::table('doc_sequences')->where('key', $key)->increment('last_no');
+            $n = (int) DB::table('doc_sequences')->where('key', $key)->value('last_no');
+        }
 
         return self::format($prefix, $n, $pad);
     }

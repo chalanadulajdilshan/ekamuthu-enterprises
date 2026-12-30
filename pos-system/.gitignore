@@ -1,6 +1,8 @@
 *.log
 .DS_Store
 .env
+.env.*
+!.env.example
 .env.backup
 .env.production
 .phpactor.json
@@ -9,6 +11,7 @@
 /.idea
 /.nova
 /.phpunit.cache
+/.tsupgrader/
 /.vscode
 /.zed
 /auth.json
@@ -19,6 +22,20 @@
 /storage/*.key
 /storage/pail
 /vendor
+/tests/fixtures/layout-response.json
+/tests/fixtures/layout-truth.json
+/tests/fixtures/vision-invoice.json
+/tests/fixtures/vision-accuracy.json
+/tests/fixtures/vision-nine-row-reconciliation.json
+/tests/fixtures/visual-invoice-transcription.json
+/tests/fixtures/synthetic-hardware-invoice.png
+/tests/fixtures/manual-invoices/
+/database/seeders/InvoiceScannerAcceptanceSeeder.php
+/database/seeders/InvoiceScannerDemonstrationSeeder.php
+/start-acceptance.ps1
+/start-company-scanner.ps1
+/AI_INVOICE_SCANNER_HANDOVER_*.md
+/COMPANY_ITEM_MASTER_ACCEPTANCE.md
 Homestead.json
 Homestead.yaml
 Thumbs.db

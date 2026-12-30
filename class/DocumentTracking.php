@@ -180,7 +180,7 @@ class DocumentTracking
         $column = $columns[$type];
 
         // Fetch current value
-        $query = "SELECT `$column` FROM `document_tracking` WHERE `status` = 1 LIMIT 1";
+        $query = "SELECT `$column` FROM `document_tracking` WHERE `status` = 1 LIMIT 1 FOR UPDATE";
 
         $result = $db->readQuery($query);
         $row = mysqli_fetch_array($result);
@@ -195,12 +195,12 @@ class DocumentTracking
 
             $new_id = $current_val + 1;
 
-            $update_query = "UPDATE `document_tracking` SET 
+            $update_query = "UPDATE `document_tracking` SET
                             `$column` = '$new_id',
-                            `updated_at` = NOW() ";
+                            `updated_at` = NOW()
+                            WHERE `status` = 1";
 
-            $db->readQuery($update_query);
-            return $new_id;
+            return $db->readQuery($update_query) ? $new_id : false;
         }
 
         return false;

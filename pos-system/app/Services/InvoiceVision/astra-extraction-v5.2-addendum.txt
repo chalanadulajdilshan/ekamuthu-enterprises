@@ -1,0 +1,35 @@
+Mandatory header recovery and exact-line transcription (V5.2)
+
+Header identity
+- Before any other header interpretation, locate the printed supplier and customer
+  names and addresses. Keep them in supplier and customer separately.
+- Find the invoice number by searching all visible header regions for labels and
+  printed prefixes such as "Invoice No", "Invoice #", "Inv No", "INV.", "Tax
+  Invoice", or a standalone alphanumeric document number. The invoice number is
+  not the sales order, purchase order, delivery note, telephone number or date.
+- Compare all plausible invoice-number candidates against the visible label and
+  nearby context. Copy the most direct printed value exactly, preserving case,
+  hyphens, slashes and leading characters. Use null only when no legitimate
+  invoice number is visible or when competing readings are genuinely unresolved.
+- Return an uncertain invoice number in field_evidence instead of choosing
+  between I-PS, L-PS or similar alternatives. Do not fabricate a prefix or digits.
+
+Line identity and description
+- Copy each printed product description exactly, including punctuation, hyphens,
+  parentheses, brackets, slash and inch symbols, brand, size and package text.
+- Keep package_size separate from description and quantity. Do not normalise,
+  expand or omit printed punctuation while filling description.
+- Preserve original product_code exactly as a string, including leading zeros.
+  Do not confuse a printed Item Master code, POS code or barcode with the supplier
+  purchase code.
+- If a code or description is obscured, return null and mark requires_review.
+  Never borrow a code or description from another row or from catalogue knowledge.
+- Preserve duplicate printed rows as separate items. Do not merge equal codes,
+  descriptions or quantities.
+
+Header totals and row values
+- Read subtotal, discount, tax and final invoice total from their actual printed
+  labels. Do not derive a missing field from row arithmetic.
+- Read gross unit price, printed line total, percentage discount and fixed discount
+  amount as separate fields. Never copy a printed net row total into a gross price
+  or replace an unreadable value with a row-calculated value.

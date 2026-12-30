@@ -3,6 +3,12 @@ include '../../class/include.php';
 header('Content-Type: application/json; charset=UTF-8');
 
 $data = json_decode(file_get_contents("php://input"), true);
+$AUTH_USER = new User(NULL);
+if (!$AUTH_USER->authenticate()) {
+    http_response_code(401);
+    echo json_encode(['status' => 'error', 'message' => 'Please sign in before using the ARN form.']);
+    exit();
+}
 
 // ---------- Check BL No Exists ----------
 if (isset($_POST['check_bl_no'])) {
@@ -13,7 +19,10 @@ if (isset($_POST['check_bl_no'])) {
     }
 
     $ARN = new ArnMaster(NULL);
-    $exists = $ARN->isBlNoExists($bl_no);
+    $supplierId = (int) ($_POST['supplier_id'] ?? 0);
+    $exists = $supplierId > 0
+        ? $ARN->isSupplierBlNoExists($supplierId, $bl_no)
+        : $ARN->isBlNoExists($bl_no);
 
     echo json_encode(['status' => $exists ? 'exists' : 'not_exists']);
     exit();
@@ -21,188 +30,555 @@ if (isset($_POST['check_bl_no'])) {
 
 // ---------- Create ARN ----------
 if (isset($data['create'])) {
-    // Check if this is a company ARN adjust
-    $isCompanyArnAdjust = isset($data['company_arn_adjust']) && $data['company_arn_adjust'] === true;
-    
-    // 1. Collect master data
-    $ARN = new ArnMaster(NULL);
-    
-    // Handle ARN number for company ARN adjust
-    if ($isCompanyArnAdjust) {
-        // For company ARN adjust, append company name from session to ARN number
-        $companyName = isset($_SESSION['company_name']) ? $_SESSION['company_name'] : 'COMPANY';
-        $ARN->arn_no = $data['arn_no'] . '/' . $companyName;
-    } else {
-        $ARN->arn_no = $data['arn_no'];
-    }
-    
-    // Handle special company ARN adjust supplier
-    if ($data['supplier'] === 'COMPANY_ARN_ADJUST') {
-        // For company ARN adjust, use a special supplier handling
-        // The supplier fields contain SM/1/1/companyName format
-        $supplierName = isset($data['supplier_name']) ? $data['supplier_name'] : 'SM/1/1/' . (isset($_SESSION['company_name']) ? $_SESSION['company_name'] : 'COMPANY');
-        $ARN->supplier_id = 0; // Use 0 or a special ID for company ARN adjust
-    } else {
-        $ARN->supplier_id = $data['supplier'];
-    }
-    $ARN->lc_tt_no = $data['lc_no'] ?? '';
-    $ARN->ci_no = $data['ci_no'] ?? '';
-    $ARN->bl_no = $data['bl_no'] ?? '';
-    $ARN->pi_no = $data['pi_no'] ?? '';
-    $ARN->brand = $data['brand'] ?? '';
-    $ARN->category = $data['category'] ?? '';
-    $ARN->country = $data['country'] ?? '';
-    $ARN->order_by = $data['order_by'] ?? '';
-    $ARN->purchase_type = $data['purchase_type'] ?? '';
-    $ARN->arn_status = $data['arn_status'];
-    $ARN->credit_note_amount = $data['credit_note_amount'];
-    $ARN->delivery_date = $data['delivery_date'];
-    $ARN->invoice_date = $data['invoice_date'];
-    $ARN->entry_date = $data['entry_date'];
-    $ARN->total_arn_value = $data['total_arn'];
-    $ARN->total_discount = $data['total_discount'];
-    $ARN->total_received_qty = $data['total_received_qty'];
-    $ARN->total_order_qty = $data['total_order_qty'];
-    $ARN->department = $data['department_id'];
-    // Save the human-readable PO number (code) in arn_master.po_no
-    $ARN->po_no = isset($data['po_no']) ? $data['po_no'] : '';
-    $ARN->po_date = $data['purchase_date'];
-    $ARN->payment_type = $data['payment_type'];
-    
-    // Set paid amount to 0 for company ARN adjust (no payment)
-    $ARN->paid_amount = '0';
-    $SUPPLIER = new SupplierMaster($ARN->supplier_id);
-    $SUPPLIER->outstanding = (float)$SUPPLIER->outstanding + (float)$ARN->total_arn_value;
-    $SUPPLIER->update();
+    $db = Database::getInstance();
+    $connection = $db->DB_CON;
+    $transactionStarted = false;
+    $lockName = null;
+    $lockAcquired = false;
+    $response = ['status' => 'error', 'message' => 'ARN posting failed; no changes were committed.'];
 
-    // 2. Update Purchase Order Status using numeric PO ID
-    $purchaseOrderId = isset($data['purchase_order_id']) ? (int)$data['purchase_order_id'] : 0;
-    if ($purchaseOrderId > 0) {
-        $PURCHASE_ORDER = new PurchaseOrder($purchaseOrderId);
-        $PURCHASE_ORDER->status = 1;
-        $PURCHASE_ORDER->update();
-    }
+    try {
+        $isCompanyArnAdjust = ($data['company_arn_adjust'] ?? false) === true;
+        $supplierId = ($data['supplier'] ?? '') === 'COMPANY_ARN_ADJUST' ? 0 : (int) ($data['supplier'] ?? 0);
+        $invoiceNo = trim((string) ($data['bl_no'] ?? ''));
+        $departmentId = (int) ($data['department_id'] ?? 0);
+        $categoryId = (int) ($data['category'] ?? 0);
+        $deliveryDate = trim((string) ($data['delivery_date'] ?? ''));
+        $invoiceDate = trim((string) ($data['invoice_date'] ?? ''));
+        $companyImport = null;
+        $scannerNonce = trim((string) ($data['scanner_import_nonce'] ?? ''));
+        $isScannerImport = $scannerNonce !== '';
 
-    // 3. Create ARN master
-    $arn_id = $ARN->create();
-
-    if ($arn_id) {
-        // 4. Log audit
-        $AUDIT_LOG = new AuditLog(NULL);
-        $AUDIT_LOG->ref_id = $arn_id;
-        $AUDIT_LOG->ref_code = $ARN->arn_no;
-        $AUDIT_LOG->action = 'CREATE';
-        $description = 'CREATE ARN NO #' . $ARN->arn_no;
-        if ($isCompanyArnAdjust) {
-            $description .= ' (Company ARN Adjust - No Payment Required)';
+        if (!$isCompanyArnAdjust && ($supplierId < 1 || $invoiceNo === '')) {
+            throw new InvalidArgumentException('Select a company supplier and enter an invoice number.');
         }
-        $AUDIT_LOG->description = $description;
-        $AUDIT_LOG->user_id = $_SESSION['id'];
-        $AUDIT_LOG->created_at = date("Y-m-d H:i:s");
-        $AUDIT_LOG->create();
+        if ($departmentId < 1 || $categoryId < 1 || $deliveryDate === '') {
+            throw new InvalidArgumentException('Select the ARN department and category, and enter the actual delivery date.');
+        }
+        if (strlen($deliveryDate) > 15 || ($invoiceDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $invoiceDate))) {
+            throw new InvalidArgumentException('Enter valid invoice and delivery dates.');
+        }
+        if ($isScannerImport) {
+            $companyImport = $_SESSION['company_arn_scanner_import'] ?? null;
+            if ($isCompanyArnAdjust || !is_array($companyImport)
+                || !hash_equals((string) ($companyImport['nonce'] ?? ''), $scannerNonce)
+                || !isset($companyImport['accepted_at'])
+                || time() - (int) $companyImport['accepted_at'] > 1800
+                || (string) ($companyImport['invoice']['number'] ?? '') !== $invoiceNo
+                || $invoiceDate === ''
+                || (int) ($data['purchase_order_id'] ?? 0) !== 0
+                || (string) ($data['payment_type'] ?? '') !== '2') {
+                throw new InvalidArgumentException('The company ARN handoff is invalid or expired. Review the invoice again.');
+            }
+        }
 
-        // Document Tracking ID update
-        (new DocumentTracking(null))->incrementDocumentId('arn');
+        $money = static function ($value, $field) {
+            if ((!is_string($value) && !is_int($value) && !is_float($value))
+                || !is_numeric($value)
+                || !preg_match('/^-?\d+(?:\.\d{1,2})?$/', trim((string) $value))) {
+                throw new InvalidArgumentException($field . ' must be a valid amount with at most two decimals.');
+            }
+            $number = (float) $value;
+            if (!is_finite($number) || abs($number) > 99999999.99) {
+                throw new InvalidArgumentException($field . ' is outside the supported ARN amount range.');
+            }
+            return round($number, 2);
+        };
+        $integerQuantity = static function ($value, $field, $allowNegative = false) {
+            if ((!is_string($value) && !is_int($value) && !is_float($value)) || !is_numeric($value)) {
+                throw new InvalidArgumentException($field . ' must be a whole stock quantity.');
+            }
+            $number = (float) $value;
+            if (!is_finite($number) || floor($number) !== $number || abs($number) > 2147483647
+                || (!$allowNegative && $number < 0)) {
+                throw new InvalidArgumentException($field . ' must be a whole stock quantity supported by this database.');
+            }
+            return (int) $number;
+        };
 
-        // 5. Process ARN items
-        foreach ($data['items'] as $item) {
-            $recQty = isset($item['rec_qty']) ? (float)$item['rec_qty'] : 0;
-            $itemId = (int)$item['item_id'];
-            $departmentId = (int)$data['department_id'];
+        if (!is_array($data['items'] ?? null) || count($data['items']) < 1) {
+            throw new InvalidArgumentException('Add at least one valid ARN item.');
+        }
 
-            // ARN Item
+        if ($supplierId > 0) {
+            $lockName = 'arn:' . substr(hash('sha256', $supplierId . "\0" . $invoiceNo), 0, 59);
+            $lockStatement = mysqli_prepare($connection, 'SELECT GET_LOCK(?, 10) AS acquired');
+            if (!$lockStatement) {
+                throw new RuntimeException('Could not acquire the invoice submission lock.');
+            }
+            mysqli_stmt_bind_param($lockStatement, 's', $lockName);
+            mysqli_stmt_execute($lockStatement);
+            $lockResult = mysqli_stmt_get_result($lockStatement);
+            $lockRow = $lockResult ? mysqli_fetch_assoc($lockResult) : null;
+            mysqli_stmt_close($lockStatement);
+            if ((int) ($lockRow['acquired'] ?? 0) !== 1) {
+                throw new InvalidArgumentException('This invoice is being submitted by another user. Wait and retry.');
+            }
+            $lockAcquired = true;
+        }
+
+        if (!$connection->begin_transaction()) {
+            throw new RuntimeException('Could not start the ARN database transaction.');
+        }
+        $transactionStarted = true;
+        $db->transactionActive = true;
+
+        $supplierOutstanding = 0.0;
+        if ($supplierId > 0) {
+            $supplierStatement = mysqli_prepare($connection, 'SELECT outstanding FROM supplier_master WHERE id = ? FOR UPDATE');
+            if (!$supplierStatement) {
+                throw new RuntimeException('Could not lock the selected supplier.');
+            }
+            mysqli_stmt_bind_param($supplierStatement, 'i', $supplierId);
+            mysqli_stmt_execute($supplierStatement);
+            $supplierResult = mysqli_stmt_get_result($supplierStatement);
+            $supplierRow = $supplierResult ? mysqli_fetch_assoc($supplierResult) : null;
+            mysqli_stmt_close($supplierStatement);
+            if (!$supplierRow) {
+                throw new InvalidArgumentException('The selected supplier no longer exists.');
+            }
+            $supplierOutstanding = (float) ($supplierRow['outstanding'] ?? 0);
+
+            $duplicateStatement = mysqli_prepare(
+                $connection,
+                'SELECT id FROM arn_master WHERE supplier_id = ? AND bl_no = ? LIMIT 1 FOR UPDATE'
+            );
+            if (!$duplicateStatement) {
+                throw new RuntimeException('Could not check the supplier invoice number.');
+            }
+            mysqli_stmt_bind_param($duplicateStatement, 'is', $supplierId, $invoiceNo);
+            mysqli_stmt_execute($duplicateStatement);
+            $duplicateResult = mysqli_stmt_get_result($duplicateStatement);
+            $duplicate = $duplicateResult && mysqli_fetch_assoc($duplicateResult);
+            mysqli_stmt_close($duplicateStatement);
+            if ($duplicate) {
+                throw new InvalidArgumentException('This invoice number already has an ARN for the selected supplier.');
+            }
+        }
+
+        $trackingResult = $db->readQuery('SELECT `arn_id` FROM `document_tracking` WHERE `status` = 1 LIMIT 1 FOR UPDATE');
+        $trackingRow = $trackingResult ? mysqli_fetch_assoc($trackingResult) : null;
+        if (!$trackingRow) {
+            throw new RuntimeException('The active ARN document counter is missing.');
+        }
+        $nextArnId = (int) $trackingRow['arn_id'] + 1;
+        $arnPrefix = (string) ($data['arn_no'] ?? '');
+        if (!$isCompanyArnAdjust && preg_match('/^(.*\/)\d+$/', $arnPrefix, $arnParts)) {
+            $arnPrefix = $arnParts[1] . $nextArnId;
+        } elseif (!$isCompanyArnAdjust) {
+            throw new InvalidArgumentException('The ARN number format is invalid. Reload the ARN form.');
+        }
+
+        $preparedItems = [];
+        $totalArnCents = 0;
+        $totalDiscountCents = 0;
+        $expectedDiscountCents = 0;
+        $totalReceivedQty = 0;
+        $totalOrderQty = 0;
+        $scannerIndexes = [];
+        $unitConfirmations = array_map('intval', is_array($data['scanner_unit_confirmations'] ?? null)
+            ? $data['scanner_unit_confirmations'] : []);
+
+        foreach (array_values($data['items']) as $index => $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException('An ARN item is malformed.');
+            }
+            $itemId = (int) ($item['item_id'] ?? 0);
+            if ($itemId < 1) {
+                throw new InvalidArgumentException('Select a valid company Item Master product for every ARN line.');
+            }
+            $recQty = $integerQuantity($item['rec_qty'] ?? null, 'Received quantity', $isCompanyArnAdjust);
+            if ($recQty === 0 || ($isScannerImport && $recQty < 1)) {
+                throw new InvalidArgumentException('Received quantity must be a non-zero whole number; scanner receipts cannot be negative.');
+            }
+            $orderQty = $integerQuantity($item['order_qty'] ?? 0, 'Order quantity');
+
+            $itemStatement = mysqli_prepare(
+                $connection,
+                'SELECT id, list_price, invoice_price, is_active, note, discount FROM item_master WHERE id = ? FOR UPDATE'
+            );
+            if (!$itemStatement) {
+                throw new RuntimeException('Could not lock the selected company product.');
+            }
+            mysqli_stmt_bind_param($itemStatement, 'i', $itemId);
+            mysqli_stmt_execute($itemStatement);
+            $itemResult = mysqli_stmt_get_result($itemStatement);
+            $itemMasterRow = $itemResult ? mysqli_fetch_assoc($itemResult) : null;
+            mysqli_stmt_close($itemStatement);
+            if (!$itemMasterRow || (int) $itemMasterRow['is_active'] !== 1) {
+                throw new InvalidArgumentException('A selected company product is missing or inactive.');
+            }
+
+            $listPrice = $isScannerImport
+                ? $money($item['list_price'] ?? null, 'Gross invoice list price')
+                : $money($item['list_price'] ?? null, 'List price');
+            $invoicePrice = $isScannerImport
+                ? $money($itemMasterRow['invoice_price'], 'Company selling price')
+                : $money($item['invoice_price'] ?? null, 'Selling price');
+            $actualCost = $money($item['actual_cost'] ?? null, 'Actual cost');
+            $unitTotal = $money($item['unit_total'] ?? null, 'ARN line total');
+            if ($listPrice <= 0 || $invoicePrice <= 0 || $actualCost <= 0 || $actualCost > $listPrice) {
+                throw new InvalidArgumentException('Item prices are invalid or the actual cost exceeds the company list price.');
+            }
+            $calculatedLineTotal = round($actualCost * $recQty, 2);
+            if (abs($calculatedLineTotal - $unitTotal) > 0.01) {
+                throw new InvalidArgumentException('An ARN line total does not reconcile to its actual cost and quantity.');
+            }
+
+            $discounts = [];
+            foreach (['dis1', 'dis2', 'dis3', 'dis4', 'dis5', 'dis6', 'dis7', 'dis8'] as $discountField) {
+                $discount = $money($item[$discountField] ?? 0, 'Discount');
+                if ($discount < 0 || $discount > 100) {
+                    throw new InvalidArgumentException('Discount percentages must be between zero and one hundred.');
+                }
+                $discounts[$discountField] = $discount;
+            }
+
+            if ($isScannerImport) {
+                $lineIndex = $item['scanner_line_index'] ?? null;
+                if (!is_int($lineIndex) || isset($scannerIndexes[$lineIndex])
+                    || !isset($companyImport['invoice']['items'][$lineIndex])) {
+                    throw new InvalidArgumentException('Every scanner invoice line must be added exactly once.');
+                }
+                $sourceLine = $companyImport['invoice']['items'][$lineIndex];
+                if (($sourceLine['company_item_id'] ?? null) !== $itemId
+                    || ItemMaster::receivingUnits($itemMasterRow['note']) !== ($sourceLine['units'] ?? null)
+                    || (float)$itemMasterRow['discount'] !== 0.0) {
+                    throw new InvalidArgumentException('Company product, conversion or configured discount changed. Review the mapping again.');
+                }
+                $sourcePrice = $money($sourceLine['unit_price'] ?? null, 'Reviewed invoice unit price');
+                $grossSourcePrice = $money($sourceLine['gross_unit_price'] ?? $sourceLine['unit_price'], 'Reviewed gross invoice unit price');
+                $fixedSourceDiscount = $money($sourceLine['fixed_discount'] ?? 0, 'Reviewed fixed line discount');
+                $percentageSourceDiscount = $money($sourceLine['discount_percentage'] ?? 0, 'Reviewed discount percentage');
+
+                if ($grossSourcePrice !== $listPrice) {
+                    throw new InvalidArgumentException('The ARN gross unit price differs from the reviewed invoice gross unit price.');
+                }
+
+                $nativePercentage = 0.0;
+                if ($fixedSourceDiscount !== 0.0 || $percentageSourceDiscount !== 0.0) {
+                    if ($percentageSourceDiscount !== 0.0) {
+                        $nativePercentage = round($percentageSourceDiscount, 2);
+                    } else {
+                        $grossLine = round($grossSourcePrice * $recQty, 2);
+                        if ($grossLine <= 0) {
+                            throw new InvalidArgumentException('Fixed discount mapping requires a valid gross line amount.');
+                        }
+                        $nativePercentage = round(($fixedSourceDiscount / $grossLine) * 100, 2);
+                    }
+
+                    $recomputedFixed = round($grossSourcePrice * $recQty * $nativePercentage / 100, 2);
+                    $recomputedNetUnit = round($grossSourcePrice * (1 - $nativePercentage / 100), 2);
+                    $recomputedLine = round($recomputedNetUnit * $recQty, 2);
+                    $sourceLineTotal = $money($sourceLine['line_total'] ?? null, 'Reviewed invoice line total');
+                    $expectedDiscountCents += (int) round((abs($fixedSourceDiscount) > 0.00001
+                        ? $fixedSourceDiscount
+                        : $recomputedFixed) * 100);
+
+                    if ($fixedSourceDiscount !== 0.0 && abs($recomputedFixed - $fixedSourceDiscount) > 0.02) {
+                        throw new InvalidArgumentException('Percentage and fixed discount values do not reconcile.');
+                    }
+                    if (abs($recomputedNetUnit - $sourcePrice) > 0.01
+                        || abs($recomputedNetUnit - $actualCost) > 0.01
+                        || abs($recomputedLine - $sourceLineTotal) > 0.02) {
+                        throw new InvalidArgumentException('Discounted net unit cost or line total does not reconcile.');
+                    }
+                } elseif (abs($grossSourcePrice - $sourcePrice) > 0.01) {
+                    throw new InvalidArgumentException('A gross unit differs from net unit without an approved discount mapping.');
+                }
+
+                $discounts['dis1'] = 0.0;
+                $discounts['dis2'] = $nativePercentage;
+                $discounts['dis3'] = 0.0;
+                $discounts['dis4'] = 0.0;
+                $discounts['dis5'] = 0.0;
+                $discounts['dis6'] = 0.0;
+                $discounts['dis7'] = 0.0;
+                $discounts['dis8'] = 0.0;
+
+                if ($recQty !== (int) $sourceLine['quantity'] || $actualCost !== $sourcePrice
+                    || !in_array($lineIndex, $unitConfirmations, true)) {
+                    throw new InvalidArgumentException('A scanner line differs from its reviewed quantity or cost, or its stock unit was not confirmed.');
+                }
+                $scannerIndexes[$lineIndex] = true;
+            }
+
+            $totalArnCents += (int) round($calculatedLineTotal * 100);
+            $totalDiscountCents += (int) round(max(0, $listPrice - $actualCost) * $recQty * 100);
+            $totalReceivedQty += $recQty;
+            $totalOrderQty += $orderQty;
+            $preparedItems[] = [
+                'item_id' => $itemId,
+                'order_qty' => $orderQty,
+                'received_qty' => $recQty,
+                'list_price' => $listPrice,
+                'invoice_price' => $invoicePrice,
+                'actual_cost' => $actualCost,
+                'unit_total' => $calculatedLineTotal,
+                'discounts' => $discounts,
+            ];
+        }
+
+        if ($isScannerImport) {
+            $expectedIndexes = range(0, count($companyImport['invoice']['items']) - 1);
+            $postedIndexes = array_keys($scannerIndexes);
+            sort($postedIndexes);
+            if ($postedIndexes !== $expectedIndexes || count($preparedItems) !== count($expectedIndexes)) {
+                throw new InvalidArgumentException('Every reviewed scanner line must be added exactly once.');
+            }
+            $expectedTotal = $money($companyImport['invoice']['grand_total'] ?? null, 'Reviewed invoice total');
+            if (abs($totalArnCents - (int) round($expectedTotal * 100)) > 1
+                || abs($totalArnCents - (int) round($money($data['scanner_expected_total'] ?? null, 'Reviewed invoice total') * 100)) > 1) {
+                throw new InvalidArgumentException('The ARN total does not match the reviewed invoice total.');
+            }
+            if (abs($totalDiscountCents - $expectedDiscountCents) > 1) {
+                throw new InvalidArgumentException('The ARN discount does not reconcile to the reviewed invoice discounts.');
+            }
+            $confirmedIndexes = array_values(array_unique($unitConfirmations));
+            sort($confirmedIndexes);
+            if ($confirmedIndexes !== $expectedIndexes) {
+                throw new InvalidArgumentException('Confirm the stock unit for every scanner invoice line.');
+            }
+        }
+
+        $totalArn = $totalArnCents / 100;
+        if (abs($totalArn - $money($data['total_arn'] ?? null, 'ARN total')) > 0.01) {
+            throw new InvalidArgumentException('The submitted ARN total does not match the validated item lines.');
+        }
+
+        $ARN = new ArnMaster(NULL);
+        if ($isCompanyArnAdjust) {
+            $companyName = $_SESSION['company_name'] ?? 'COMPANY';
+            $ARN->arn_no = (string) ($data['arn_no'] ?? '') . '/' . $companyName;
+        } else {
+            $ARN->arn_no = $arnPrefix;
+        }
+        $ARN->supplier_id = $supplierId;
+        $ARN->lc_tt_no = $data['lc_no'] ?? '';
+        $ARN->ci_no = $data['ci_no'] ?? '';
+        $ARN->bl_no = $invoiceNo;
+        $ARN->pi_no = $data['pi_no'] ?? '';
+        $ARN->brand = $data['brand'] ?? '';
+        $ARN->category = $categoryId;
+        $ARN->country = $data['country'] ?? '';
+        $ARN->order_by = $data['order_by'] ?? '';
+        $ARN->purchase_type = $data['purchase_type'] ?? '';
+        $ARN->arn_status = $data['arn_status'] ?? '';
+        $ARN->credit_note_amount = $money($data['credit_note_amount'] ?? 0, 'Credit note');
+        $ARN->delivery_date = $deliveryDate;
+        $ARN->invoice_date = $invoiceDate;
+        $ARN->entry_date = $data['entry_date'] ?? date('Y-m-d');
+        $ARN->total_arn_value = $totalArn;
+        $ARN->sub_arn_value = $totalArn;
+        $ARN->total_discount = $totalDiscountCents / 100;
+        $ARN->total_received_qty = $totalReceivedQty;
+        $ARN->total_order_qty = $totalOrderQty;
+        $ARN->department = $departmentId;
+        $ARN->po_no = $data['po_no'] ?? '';
+        $ARN->po_date = $data['purchase_date'] ?? '';
+        $ARN->payment_type = $isScannerImport ? '2' : ($data['payment_type'] ?? '');
+        $ARN->paid_amount = 0;
+        $ARN->is_cancelled = 0;
+
+        $arnId = $ARN->create();
+        if (!$arnId) {
+            throw new InvalidArgumentException('This invoice number already has an ARN for the selected supplier.');
+        }
+
+        $audit = new AuditLog(NULL);
+        $audit->ref_id = $arnId;
+        $audit->ref_code = $ARN->arn_no;
+        $audit->action = 'CREATE';
+        $audit->description = 'CREATE ARN NO #' . $ARN->arn_no . ($isCompanyArnAdjust ? ' (Company ARN Adjust - No Payment Required)' : '');
+        $audit->user_id = (int) $_SESSION['id'];
+        $audit->created_at = date('Y-m-d H:i:s');
+        if (!$audit->create()) {
+            throw new RuntimeException('Could not write the ARN audit record.');
+        }
+
+        if (!(new DocumentTracking(null))->incrementDocumentId('arn')) {
+            throw new RuntimeException('Could not advance the ARN document counter.');
+        }
+
+        foreach ($preparedItems as $item) {
+            $itemId = $item['item_id'];
+            $recQty = $item['received_qty'];
             $ARN_ITEM = new ArnItem(NULL);
-            $ARN_ITEM->arn_id = $arn_id;
+            $ARN_ITEM->arn_id = $arnId;
+            $ARN_ITEM->pi_no = (string) ($data['pi_no'] ?? '');
             $ARN_ITEM->item_code = $itemId;
             $ARN_ITEM->order_qty = $item['order_qty'];
             $ARN_ITEM->received_qty = $recQty;
-            $ARN_ITEM->discount_2 = $item['dis2'];
-            $ARN_ITEM->discount_3 = $item['dis3'];
-            $ARN_ITEM->discount_4 = $item['dis4'];
-            $ARN_ITEM->discount_5 = $item['dis5'];
-            $ARN_ITEM->discount_6 = $item['dis6'];
-            $ARN_ITEM->discount_7 = $item['dis7'];
-            $ARN_ITEM->discount_8 = $item['dis8'];
+            $ARN_ITEM->discount_1 = $item['discounts']['dis1'];
+            $ARN_ITEM->discount_2 = $item['discounts']['dis2'];
+            $ARN_ITEM->discount_3 = $item['discounts']['dis3'];
+            $ARN_ITEM->discount_4 = $item['discounts']['dis4'];
+            $ARN_ITEM->discount_5 = $item['discounts']['dis5'];
+            $ARN_ITEM->discount_6 = $item['discounts']['dis6'];
+            $ARN_ITEM->discount_7 = $item['discounts']['dis7'];
+            $ARN_ITEM->discount_8 = $item['discounts']['dis8'];
             $ARN_ITEM->final_cost = $item['actual_cost'];
             $ARN_ITEM->unit_total = $item['unit_total'];
             $ARN_ITEM->list_price = $item['list_price'];
             $ARN_ITEM->invoice_price = $item['invoice_price'];
-            $ARN_ITEM->created_at = date("Y-m-d H:i:s");
-            $ARN_ITEM->create();
+            $ARN_ITEM->is_cancelled = 0;
+            if (!$ARN_ITEM->create()) {
+                throw new RuntimeException('Could not create an ARN item.');
+            }
 
-            $stockMaster = new StockMaster();
-
-            if ($recQty >= 0) {
-                // Stock Item Temporary (additions)
-                $STOCK_ITEM_TMP = new StockItemTmp();
-                $STOCK_ITEM_TMP->arn_id = $arn_id;
-                $STOCK_ITEM_TMP->item_id = $itemId;
-                $STOCK_ITEM_TMP->qty = $recQty;
-                $STOCK_ITEM_TMP->cost = $item['actual_cost'];
-                $STOCK_ITEM_TMP->list_price = $item['list_price'];
-                $STOCK_ITEM_TMP->invoice_price = $item['invoice_price'];
-                $STOCK_ITEM_TMP->department_id = $departmentId;
-                $STOCK_ITEM_TMP->status = 1;
-                $STOCK_ITEM_TMP->create();
-
-                // Stock Master update for additions
-                $existingStock = $stockMaster->getAvailableQuantity($ARN->department, $itemId);
-                if ($existingStock > 0) {
-                    $newQty = $existingStock + $recQty;
-                    $stockMaster->updateQtyByItemAndDepartment($ARN->department, $itemId, $newQty);
+            if ($recQty > 0) {
+                $stockStatement = mysqli_prepare(
+                    $connection,
+                    'SELECT id FROM stock_master WHERE item_id = ? AND department_id = ? ORDER BY id LIMIT 1 FOR UPDATE'
+                );
+                if (!$stockStatement) {
+                    throw new RuntimeException('Could not lock the stock record.');
+                }
+                mysqli_stmt_bind_param($stockStatement, 'ii', $itemId, $departmentId);
+                mysqli_stmt_execute($stockStatement);
+                $stockResult = mysqli_stmt_get_result($stockStatement);
+                $stockRow = $stockResult ? mysqli_fetch_assoc($stockResult) : null;
+                mysqli_stmt_close($stockStatement);
+                if ($stockRow) {
+                    $stockUpdate = mysqli_prepare($connection, 'UPDATE stock_master SET quantity = quantity + ?, is_active = 1 WHERE id = ?');
+                    if (!$stockUpdate) {
+                        throw new RuntimeException('Could not prepare the stock quantity update.');
+                    }
+                    $stockId = (int) $stockRow['id'];
+                    mysqli_stmt_bind_param($stockUpdate, 'ii', $recQty, $stockId);
+                    $stockUpdated = mysqli_stmt_execute($stockUpdate) && mysqli_stmt_affected_rows($stockUpdate) === 1;
+                    mysqli_stmt_close($stockUpdate);
+                    if (!$stockUpdated) {
+                        throw new RuntimeException('Could not update stock quantity.');
+                    }
                 } else {
+                    $stockMaster = new StockMaster();
                     $stockMaster->item_id = $itemId;
-                    $stockMaster->department_id = $ARN->department;
+                    $stockMaster->department_id = $departmentId;
                     $stockMaster->quantity = $recQty;
-                    $stockMaster->created_at = date("Y-m-d H:i:s");
+                    $stockMaster->created_at = date('Y-m-d H:i:s');
                     $stockMaster->is_active = 1;
-                    $stockMaster->create();
+                    if (!$stockMaster->create()) {
+                        throw new RuntimeException('Could not create the stock quantity record.');
+                    }
                 }
 
-                // Item Master update
-                $ITEM_master = new ItemMaster($itemId);
-                $ITEM_master->list_price = $item['list_price'];
-                $ITEM_master->invoice_price = $item['invoice_price'];
-                $ITEM_master->update();
+                $stockLot = new StockItemTmp();
+                $stockLot->arn_id = $arnId;
+                $stockLot->item_id = $itemId;
+                $stockLot->qty = $recQty;
+                $stockLot->cost = $item['actual_cost'];
+                $stockLot->list_price = $item['list_price'];
+                $stockLot->invoice_price = $item['invoice_price'];
+                $stockLot->department_id = $departmentId;
+                $stockLot->status = 1;
+                $stockLot->is_cancelled = 0;
+                if (!$stockLot->create()) {
+                    throw new RuntimeException('Could not create the stock lot.');
+                }
 
-                // Stock Transaction log for additions
+                if (!$isScannerImport) {
+                    $ITEM_master = new ItemMaster($itemId);
+                    $ITEM_master->list_price = $item['list_price'];
+                    $ITEM_master->invoice_price = $item['invoice_price'];
+                    if (!$ITEM_master->update()) {
+                        throw new RuntimeException('Could not update company product prices.');
+                    }
+                }
+
                 $stockTransaction = new StockTransaction(NULL);
                 $stockTransaction->item_id = $itemId;
-                $stockTransaction->type = 2; // Stock In
-                $stockTransaction->date = date("Y-m-d");
+                $stockTransaction->type = 2;
+                $stockTransaction->date = date('Y-m-d');
                 $stockTransaction->qty_in = $recQty;
                 $stockTransaction->qty_out = 0;
-                $stockTransaction->remark = "ARN #{$ARN->arn_no} received";
-                $stockTransaction->created_at = date("Y-m-d H:i:s");
-                $stockTransaction->create();
-            } else {
-                // Handle deductions for negative received quantities
-                $deductQty = abs($recQty);
-                $stockItemTmpManager = new StockItemTmp();
-                $deductResult = $stockItemTmpManager->deductFromLatestArnLots($itemId, $departmentId, $deductQty);
-
-                if (!$deductResult['success']) {
-                    $available = isset($deductResult['available']) ? (float)$deductResult['available'] : 0;
-                    $message = isset($deductResult['message']) ? $deductResult['message'] : 'Unable to deduct quantity from previous ARNs.';
-                    $message .= " Requested {$deductQty}, available {$available}.";
-                    echo json_encode(["status" => 'error', "message" => $message]);
-                    exit();
+                $stockTransaction->remark = 'ARN #' . $ARN->arn_no . ' received';
+                $stockTransaction->created_at = date('Y-m-d H:i:s');
+                if (!$stockTransaction->create()) {
+                    throw new RuntimeException('Could not write the stock movement.');
                 }
-
-                $adjustResponse = $stockMaster->adjustQuantity($itemId, $departmentId, $deductQty, 'deductions', "Company ARN adjust #{$ARN->arn_no}");
-                if (!is_array($adjustResponse) || $adjustResponse['status'] !== 'success') {
-                    $errorMsg = (is_array($adjustResponse) && isset($adjustResponse['message'])) ? $adjustResponse['message'] : 'Failed to adjust stock.';
-                    echo json_encode(["status" => 'error', "message" => $errorMsg]);
-                    exit();
+            } elseif ($recQty < 0) {
+                $deductQty = abs($recQty);
+                $deductResult = (new StockItemTmp())->deductFromLatestArnLots($itemId, $departmentId, $deductQty);
+                if (empty($deductResult['success'])) {
+                    throw new InvalidArgumentException($deductResult['message'] ?? 'Insufficient stock lots for the ARN adjustment.');
+                }
+                $adjustResponse = (new StockMaster())->adjustQuantity(
+                    $itemId,
+                    $departmentId,
+                    $deductQty,
+                    'deductions',
+                    'Company ARN adjust #' . $ARN->arn_no
+                );
+                if (!is_array($adjustResponse) || ($adjustResponse['status'] ?? '') !== 'success') {
+                    throw new RuntimeException($adjustResponse['message'] ?? 'Could not adjust stock.');
                 }
             }
         }
 
-        echo json_encode(["status" => 'success' , "arn_id" => $arn_id,"supplier_id" => $ARN->supplier_id ]);
-    } else {
-        echo json_encode(["status" => 'error', "message" => "Failed to create ARN master."]);
+        $purchaseOrderId = (int) ($data['purchase_order_id'] ?? 0);
+        if ($purchaseOrderId > 0 && !$isScannerImport) {
+            $poStatement = mysqli_prepare($connection, 'UPDATE purchase_orders SET status = 1 WHERE id = ?');
+            if (!$poStatement) {
+                throw new RuntimeException('Could not prepare the purchase order update.');
+            }
+            mysqli_stmt_bind_param($poStatement, 'i', $purchaseOrderId);
+            $poUpdated = mysqli_stmt_execute($poStatement) && mysqli_stmt_affected_rows($poStatement) === 1;
+            mysqli_stmt_close($poStatement);
+            if (!$poUpdated) {
+                throw new RuntimeException('Could not update the selected purchase order.');
+            }
+        }
+
+        if ($supplierId > 0) {
+            $newOutstanding = $supplierOutstanding + $totalArn;
+            $supplierUpdate = mysqli_prepare($connection, 'UPDATE supplier_master SET outstanding = ? WHERE id = ?');
+            if (!$supplierUpdate) {
+                throw new RuntimeException('Could not prepare the supplier outstanding update.');
+            }
+            mysqli_stmt_bind_param($supplierUpdate, 'di', $newOutstanding, $supplierId);
+            $supplierUpdated = mysqli_stmt_execute($supplierUpdate) && mysqli_stmt_affected_rows($supplierUpdate) === 1;
+            mysqli_stmt_close($supplierUpdate);
+            if (!$supplierUpdated) {
+                throw new RuntimeException('Could not update the supplier outstanding balance.');
+            }
+        }
+
+        if (!$connection->commit()) {
+            throw new RuntimeException('Could not commit the ARN transaction.');
+        }
+        $transactionStarted = false;
+        $db->transactionActive = false;
+        if ($isScannerImport) {
+            unset($_SESSION['company_arn_scanner_import']);
+        }
+        $response = ['status' => 'success', 'arn_id' => $arnId, 'supplier_id' => $supplierId];
+    } catch (Throwable $error) {
+        if ($transactionStarted) {
+            try {
+                $connection->rollback();
+                $db->transactionActive = false;
+            } catch (Throwable $rollbackError) {
+                error_log('ARN rollback failed: ' . $rollbackError->getMessage());
+            }
+        }
+        error_log('ARN posting failed: ' . $error->getMessage());
+        if ($error instanceof InvalidArgumentException) {
+            $response['message'] = $error->getMessage();
+        }
+        http_response_code(422);
+    } finally {
+        if ($lockAcquired && $lockName !== null) {
+            $releaseStatement = mysqli_prepare($connection, 'SELECT RELEASE_LOCK(?)');
+            if ($releaseStatement) {
+                mysqli_stmt_bind_param($releaseStatement, 's', $lockName);
+                mysqli_stmt_execute($releaseStatement);
+                mysqli_stmt_close($releaseStatement);
+            }
+        }
     }
 
+    echo json_encode($response);
     exit();
 }
 

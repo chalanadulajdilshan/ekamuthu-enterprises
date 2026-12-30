@@ -12,6 +12,7 @@ class StockItemTmp
     public $invoice_price;
     public $created_at;
     public $status;
+    public $is_cancelled;
 
     public function __construct($id = null)
     {
@@ -31,10 +32,10 @@ class StockItemTmp
     public function create()
     {
         $query = "INSERT INTO `stock_item_tmp` (
-            `arn_id`, `item_id`, `qty`, `cost`, `list_price`,`invoice_price`, `department_id`, `status`, `created_at`
+            `arn_id`, `item_id`, `qty`, `cost`, `list_price`, `invoice_price`, `department_id`, `status`, `is_cancelled`, `created_at`
         ) VALUES (
-            '{$this->arn_id}', '{$this->item_id}', '{$this->qty}', '{$this->cost}',
-            '{$this->list_price}','{$this->invoice_price}', '{$this->department_id}', '{$this->status}', NOW()
+            '" . (int) $this->arn_id . "', '" . (int) $this->item_id . "', '" . (int) $this->qty . "', '" . (float) $this->cost . "',
+            '" . (float) $this->list_price . "', '" . (float) $this->invoice_price . "', '" . (int) $this->department_id . "', '" . (int) $this->status . "', '" . (int) ($this->is_cancelled ?? 0) . "', NOW()
         )";
 
         $db = Database::getInstance();

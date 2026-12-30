@@ -1,0 +1,48 @@
+{
+  "supplier": {
+    "name": null,
+    "address": "10 Example Road, Sample City"
+  },
+  "invoice": {
+    "currency": null,
+    "currency_raw": "Rs."
+  },
+  "items": [
+    {
+      "source_page": 1,
+      "product_code": "SYN-ACCURACY-01",
+      "description": "Synthetic accuracy item 1",
+      "quantity": 2,
+      "unit": "PKT",
+      "package_size": "50 pcs per packet",
+      "gross_unit_price": 10.0,
+      "net_unit_price": 9.0,
+      "gross_line_total": 20.0,
+      "net_line_total": 18.0,
+      "discount_percentage": 10,
+      "discount_amount": 2.0
+    },
+    {
+      "source_page": 2,
+      "product_code": "SYN-ACCURACY-02",
+      "description": "Synthetic accuracy item 2",
+      "quantity": 1,
+      "unit": "NOS",
+      "net_unit_price": 9.0,
+      "net_line_total": 9.0
+    }
+  ],
+  "financials": {
+    "subtotal": 29.0,
+    "discount": 29.0,
+    "discount_label": "Subtotal",
+    "grand_total": 27.0,
+    "grand_total_label": "Grand total",
+    "handwritten_discount": 2.0,
+    "handwritten_total": 26.98
+  },
+  "processed_pages": [
+    1,
+    2
+  ]
+}

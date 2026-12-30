@@ -1,5 +1,7 @@
 <!-- jQuery (latest version, only once) -->
+<?php if (basename($_SERVER['SCRIPT_NAME']) !== 'arn.php'): ?>
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<?php endif; ?>
 
 <!-- Global number formatting helpers (parseAmount/formatAmount) -->
 <script src="assets/js/number-format.js"></script>
@@ -14,7 +16,7 @@
 <script src="assets/libs/bootstrap/js/bootstrap.bundle.min.js"></script>
 
 <!-- jQuery UI -->
-<script src="https://code.jquery.com/ui/1.14.1/jquery-ui.min.js"></script>
+<script src="<?= basename($_SERVER['SCRIPT_NAME']) === 'arn.php' ? 'assets/libs/jquery-ui-dist/jquery-ui.min.js' : 'https://code.jquery.com/ui/1.14.1/jquery-ui.min.js' ?>"></script>
 
 <!-- DataTables (Bootstrap 4 compatible, but still works with Bootstrap 5) -->
 <script src="assets/libs/datatables.net/js/jquery.dataTables.min.js"></script>
@@ -34,7 +36,7 @@
 <script src="assets/js/pages/datatables.init.js"></script>
 
 <!-- Select2 (stable version) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
+<script src="<?= basename($_SERVER['SCRIPT_NAME']) === 'arn.php' ? 'assets/libs/select2/js/select2.min.js' : 'https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js' ?>"></script>
 
 <script>
     $(document).ready(function () {

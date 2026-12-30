@@ -7,7 +7,10 @@
     Field names: items[i][product_id|unit_id|qty|unit_cost|sell_price|purchase_order_item_id]
 --}}
 @php $initial = $initial ?? []; @endphp
-<div class="card card-pad" style="margin-bottom:16px">
+<div class="card card-pad invoice-grn-lines" style="margin-bottom:16px">
+    @if ($scannerImport ?? false)
+        <h3 class="invoice-grn-heading"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> Received Items</h3>
+    @endif
     <div class="field" style="position:relative;max-width:520px">
         <label class="lbl">Add item</label>
         <input class="input" id="pSearch" placeholder="Search name / code / scan barcode..." autocomplete="off">
@@ -27,6 +30,9 @@
         </table>
     </div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Buying in a bigger unit (Bundle, Box)? Pick it in <b>Unit</b> – stock is added in the item's base unit automatically.</p>
+    @if ($scannerImport ?? false)
+        <p class="muted invoice-grn-price-note">The New selling price placeholder shows the current Item Master price. Review handwritten price candidates against the source invoice.</p>
+    @endif
 </div>
 
 @push('scripts')
@@ -41,7 +47,7 @@
     const factorOf = (tr) => Number(tr.querySelector('.u').selectedOptions[0]?.dataset.factor || 1);
 
     window.addLine = function (p, opt = {}) {
-        if (!opt.po_item_id) {
+        if (!opt.po_item_id && !opt.no_merge) {
             const ex = [...lines.querySelectorAll('tr[data-pid]')].find((tr) => tr.dataset.pid == p.id && !tr.dataset.poi && tr.querySelector('.u').value === String(opt.unit_id ?? ''));
             if (ex) { const q = ex.querySelector('.q'); q.value = (+q.value || 0) + 1; calc(); q.select(); return; }
         }
@@ -50,6 +56,7 @@
         const tr = document.createElement('tr');
         tr.dataset.pid = p.id;
         tr.dataset.base = baseCost(p);
+        if (opt.invoice_item_index !== undefined) tr.dataset.invoiceItemIndex = opt.invoice_item_index;
         if (opt.po_item_id) tr.dataset.poi = opt.po_item_id;
         const qty = opt.qty ?? 1;
         tr.innerHTML = `
@@ -59,12 +66,12 @@
             ${mode === 'grn' ? `<td class="num muted">${opt.po_item_id ? `${+opt.ordered} / ${+opt.received}` : '—'}</td>` : ''}
             <td><select class="input u" name="items[${i}][unit_id]" ${opt.po_item_id ? 'data-locked="1"' : ''}>${unitOptions(p, opt.unit_id)}</select></td>
             <td><input class="input q num" type="number" step="0.001" min="0.001" name="items[${i}][qty]" value="${qty}" required></td>
-            <td><input class="input c num" type="number" step="0.01" min="0" name="items[${i}][unit_cost]" required></td>
+            <td><input class="input c num" type="number" step="{{ $mode === 'grn' ? '0.0001' : '0.01' }}" min="0" name="items[${i}][unit_cost]" required></td>
             ${mode === 'grn' ? `<td><input class="input num" type="number" step="0.01" min="0" name="items[${i}][sell_price]" placeholder="${money(p.sell_price)}"></td>` : ''}
             <td class="num lt">0.00</td>
             <td><button type="button" class="del" title="Remove"><i class="fa-regular fa-trash-can"></i></button></td>`;
         lines.appendChild(tr);
-        tr.querySelector('.c').value = (opt.unit_cost ?? (baseCost(p) * factorOf(tr))).toFixed(2);
+        tr.querySelector('.c').value = Number(opt.unit_cost ?? (baseCost(p) * factorOf(tr))).toFixed(mode === 'grn' ? 4 : 2);
         if (opt.po_item_id) tr.querySelector('.u').style.pointerEvents = 'none';
         window.stackTables?.(lines.closest('table').parentElement);
         calc();
@@ -76,7 +83,11 @@
         let sub = 0;
         lines.querySelectorAll('tr[data-pid]').forEach((tr, i) => {
             tr.querySelector('.idx').textContent = i + 1;
-            const lt = (+tr.querySelector('.q').value || 0) * (+tr.querySelector('.c').value || 0);
+            const qty = Number(tr.querySelector('.q').value);
+            const cost = Number(tr.querySelector('.c').value);
+            const lt = mode === 'grn' && Number.isSafeInteger(Math.round(qty * 1000)) && Number.isSafeInteger(Math.round(cost * 10000))
+                ? Number((BigInt(Math.round(qty * 1000)) * BigInt(Math.round(cost * 10000)) + 50000n) / 100000n) / 100
+                : qty * cost;
             tr.querySelector('.lt').textContent = money(lt);
             sub += lt;
         });

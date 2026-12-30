@@ -39,7 +39,7 @@ class ArnMaster
         if ($id) {
             $query = "SELECT * FROM `arn_master` WHERE `id` = " . (int) $id;
             $db = Database::getInstance();
-            $result = mysqli_fetch_array($db->readQuery($query));
+            $result = mysqli_fetch_assoc($db->readQuery($query));
             if ($result) {
                 foreach ($result as $key => $value) {
                     $this->$key = $value;
@@ -89,29 +89,68 @@ class ArnMaster
         return ($result && mysqli_num_rows($result) > 0);
     }
 
+    public function isSupplierBlNoExists($supplier_id, $bl_no, $exclude_id = null)
+    {
+        if (empty($supplier_id) || empty($bl_no)) {
+            return false;
+        }
+
+        $db = Database::getInstance();
+        $query = "SELECT `id` FROM `arn_master` WHERE `supplier_id` = ? AND `bl_no` = ?";
+        if ($exclude_id) {
+            $query .= " AND `id` != ?";
+        }
+        $query .= " LIMIT 1";
+
+        $statement = mysqli_prepare($db->DB_CON, $query);
+        if (!$statement) {
+            return false;
+        }
+
+        $supplier_id = (int) $supplier_id;
+        if ($exclude_id) {
+            $exclude_id = (int) $exclude_id;
+            mysqli_stmt_bind_param($statement, 'isi', $supplier_id, $bl_no, $exclude_id);
+        } else {
+            mysqli_stmt_bind_param($statement, 'is', $supplier_id, $bl_no);
+        }
+        mysqli_stmt_execute($statement);
+        $result = mysqli_stmt_get_result($statement);
+        $exists = $result && mysqli_num_rows($result) > 0;
+        mysqli_stmt_close($statement);
+
+        return $exists;
+    }
+
     public function create()
     {
-        // Check if bl_no already exists
-        if ($this->isBlNoExists($this->bl_no)) {
+        if ($this->isSupplierBlNoExists($this->supplier_id, $this->bl_no)) {
             return false; // Duplicate bl_no
         }
+
+        $db = Database::getInstance();
+        $escape = static function ($value) use ($db) {
+            return $db->escapeString((string) ($value ?? ''));
+        };
+        $poDate = empty($this->po_date) ? 'NULL' : "'" . $escape($this->po_date) . "'";
+        $invoiceDate = empty($this->invoice_date) ? 'NULL' : "'" . $escape($this->invoice_date) . "'";
+        $paymentType = $this->payment_type ?? $this->purchase_type ?? '';
 
         $query = "INSERT INTO `arn_master` (
             `arn_no`, `lc_tt_no`, `pi_no`, `po_date`, `supplier_id`, `ci_no`, `bl_no`,
             `container_size`, `category`, `brand`, `department`, `po_no`, `country`, `order_by`,
             `purchase_type`, `arn_status`, `remark`, `invoice_date`, `entry_date`, `delivery_date`,
             `credit_note_amount`, `sub_arn_value`, `total_discount`, `total_arn_value`, `paid_amount`,
-            `total_received_qty`, `total_order_qty`, `created_at`
+            `total_received_qty`, `total_order_qty`, `is_cancelled`, `created_at`
         ) VALUES (
-            '{$this->arn_no}', '{$this->lc_tt_no}', '{$this->pi_no}', '{$this->po_date}', '{$this->supplier_id}',
-            '{$this->ci_no}', '{$this->bl_no}', '{$this->container_size}', '{$this->category}', '{$this->brand}',
-            '{$this->department}', '{$this->po_no}', '{$this->country}', '{$this->order_by}', '{$this->payment_type}',
-            '{$this->arn_status}', '{$this->remark}', '{$this->invoice_date}', '{$this->entry_date}', '{$this->delivery_date}',
-            '{$this->credit_note_amount}', '{$this->sub_arn_value}', '{$this->total_discount}', '{$this->total_arn_value}',
-            '{$this->paid_amount}', '{$this->total_received_qty}', '{$this->total_order_qty}', NOW()
+            '{$escape($this->arn_no)}', '{$escape($this->lc_tt_no)}', '{$escape($this->pi_no)}', {$poDate}, '" . (int) $this->supplier_id . "',
+            '{$escape($this->ci_no)}', '{$escape($this->bl_no)}', '{$escape($this->container_size)}', '" . (int) $this->category . "', '{$escape($this->brand)}',
+            '{$escape($this->department)}', '{$escape($this->po_no)}', '{$escape($this->country)}', '{$escape($this->order_by)}', '{$escape($paymentType)}',
+            '{$escape($this->arn_status)}', '{$escape($this->remark)}', {$invoiceDate}, '{$escape($this->entry_date)}', '{$escape($this->delivery_date)}',
+            '" . (float) $this->credit_note_amount . "', '" . (float) $this->sub_arn_value . "', '" . (float) $this->total_discount . "', '" . (float) $this->total_arn_value . "',
+            '" . (float) $this->paid_amount . "', '" . (int) $this->total_received_qty . "', '" . (int) $this->total_order_qty . "', '" . (int) ($this->is_cancelled ?? 0) . "', NOW()
         )";
 
-        $db = Database::getInstance();
         $result = $db->readQuery($query);
 
         return $result ? mysqli_insert_id($db->DB_CON) : false;
@@ -120,7 +159,7 @@ class ArnMaster
     public function update()
     {
         // Check if bl_no is being changed and if it already exists
-        if ($this->isBlNoExists($this->bl_no, $this->id)) {
+        if ($this->isSupplierBlNoExists($this->supplier_id, $this->bl_no, $this->id)) {
             return false; // Duplicate bl_no
         }
 

@@ -51,6 +51,8 @@
                     <div class="sub">
                         {!! $link('purchase-orders.index', 'Purchase Orders', 'purchase-orders.*') !!}
                         <a href="{{ route('purchases.index') }}" class="{{ request()->routeIs('purchases.index', 'purchases.create', 'purchases.show', 'purchases.labels') ? 'active' : '' }}"><span>GRN (Goods Received)</span></a>
+                        <a class="invoice-scanner-nav" href="{{ route('purchases.index', ['scanner' => 1]) }}"
+                           @if (request()->routeIs('purchases.index')) data-open="invoiceScanner" @endif><span>AI Invoice Scanner</span></a>
                         {!! $link('purchases.invoices', 'Supplier Invoices') !!}
                         {!! $link('purchase-returns.index', 'Purchase Returns', 'purchase-returns.*') !!}
                         {!! $link('suppliers.index', 'Suppliers', 'suppliers.*') !!}

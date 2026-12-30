@@ -69,10 +69,15 @@ return new class extends Migration
         }
 
         // Existing markup = sell - cost, so the edit form opens with matching numbers.
-        DB::statement('UPDATE '.px('products').' SET markup_value = GREATEST(sell_price - cost_price, 0) WHERE markup_value = 0');
-
-        // Product names start with a capital letter.
-        DB::statement('UPDATE '.px('products').' SET name = CONCAT(UPPER(LEFT(name, 1)), SUBSTRING(name, 2)) WHERE BINARY LEFT(name, 1) <> BINARY UPPER(LEFT(name, 1))');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('UPDATE '.px('products').' SET markup_value = GREATEST(sell_price - cost_price, 0) WHERE markup_value = 0');
+            DB::statement('UPDATE '.px('products').' SET name = CONCAT(UPPER(LEFT(name, 1)), SUBSTRING(name, 2)) WHERE BINARY LEFT(name, 1) <> BINARY UPPER(LEFT(name, 1))');
+        } else {
+            DB::table('products')->where('markup_value', 0)
+                ->update(['markup_value' => DB::raw('MAX(sell_price - cost_price, 0)')]);
+            DB::table('products')->whereRaw('substr(name, 1, 1) <> upper(substr(name, 1, 1))')
+                ->update(['name' => DB::raw('upper(substr(name, 1, 1)) || substr(name, 2)')]);
+        }
     }
 
     private static function uniqueCode(string $name, array $used): string

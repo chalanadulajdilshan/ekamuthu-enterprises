@@ -33,19 +33,20 @@ class StockTransaction
 
     public function create()
     {
+        $db = Database::getInstance();
+        $remark = $db->escapeString((string) ($this->remark ?? ''));
         $query = "INSERT INTO stock_transaction 
             (item_id, type, date, qty_in, qty_out, remark, created_at) 
             VALUES (
-                '{$this->item_id}', 
-                '{$this->type}', 
-                '{$this->date}', 
-                '{$this->qty_in}', 
-                '{$this->qty_out}', 
-                '{$this->remark}', 
+                '" . (int) $this->item_id . "',
+                '" . $db->escapeString((string) ($this->type ?? '')) . "',
+                '" . $db->escapeString((string) $this->date) . "',
+                '" . (int) $this->qty_in . "',
+                '" . (int) $this->qty_out . "',
+                '{$remark}',
                 NOW()
             )";
 
-        $db = Database::getInstance();
         $result = $db->readQuery($query);
 
         if ($result) {
