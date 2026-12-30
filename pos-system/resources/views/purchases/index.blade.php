@@ -137,7 +137,6 @@
                 <h3 id="invoiceScannerTitle">AI Invoice Scanner</h3>
                 <p id="invoiceWorkspaceDocument">Convert supplier invoices to GRN — extract, match and transfer with accuracy.</p>
             </div>
-            <button type="button" class="btn btn-sm invoice-preview-toggle hidden" id="invoicePreviewToggle" aria-expanded="true" aria-controls="invoicePreviewWrap">Hide preview</button>
             <button type="button" class="x invoice-close" data-close aria-label="Close invoice scanner"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
         <ol class="invoice-stepper" aria-label="Invoice scanning progress">
@@ -188,8 +187,6 @@
                                 <button class="btn btn-sm" type="button" data-preview-zoom="width">Fit width</button>
                                 <button class="btn btn-sm" type="button" data-preview-zoom="page">Fit page</button>
                             </div>
-                            <button type="button" class="btn btn-sm" id="invoicePreviewExpand" aria-pressed="false">Expand</button>
-                            <label class="invoice-preview-size" for="invoicePreviewSize">Panel width <input id="invoicePreviewSize" type="range" min="248" max="510" value="304"></label>
                         </div>
                         <div class="invoice-preview-wrap" id="invoicePreviewWrap">
                             <div class="invoice-preview-placeholder" id="invoicePreviewPlaceholder"><i class="fa-regular fa-file-lines" aria-hidden="true"></i><span>Invoice preview</span></div>
@@ -234,10 +231,16 @@
                     <div class="invoice-progress hidden" id="invoiceProgress" aria-live="polite" aria-atomic="true">
                         <span class="invoice-spinner" aria-hidden="true"></span>
                         <div class="invoice-progress-copy">
-                            <b id="invoiceProgressText">Preparing invoice…</b>
+                            <b id="invoiceProgressText">Preparing invoice</b>
+                            <small id="invoiceProgressFile"></small>
                             <small id="invoiceProgressPercent" class="hidden"></small>
                         </div>
                         <progress id="invoiceProgressBar" max="100" aria-label="Invoice processing progress"></progress>
+                        <div class="invoice-progress-meta">
+                            <span id="invoiceProgressMethod">Local OCR / PDF Text</span>
+                            <span id="invoiceProgressAuthorization"></span>
+                            <span id="invoiceProgressElapsed">Elapsed 0:00</span>
+                        </div>
                         <button type="button" id="invoiceCancelScan" class="btn btn-sm">Cancel scan</button>
                     </div>
                     <div class="invoice-scan-error hidden" id="invoiceScanError" role="alert" aria-live="assertive" tabindex="-1"></div>
@@ -262,79 +265,26 @@
                         </div>
                         <p class="muted" id="invoiceExtractionMethodHelp">
                             @if ($visionAvailable)
-                                AI Vision sends the selected invoice image to {{ $visionName }} only after explicit consent.
-                            @elseif ($openAiUnavailable)
-                                AI Vision is unavailable because OPENAI_API_KEY is not configured in the server environment. Local OCR and manual entry remain available.
-                            @elseif ($normalModeRequested && !$normalModelSupported)
-                                Normal paid mode requires the configured OpenAI Astra model for request and spending safeguards. Local OCR and manual entry remain available.
-                            @elseif ($finalTestRequested)
-                                The historical single-request test mode is configured but unavailable. Normal AI mode remains disabled; local OCR and manual entry remain available.
+                                Choose the method that best suits this invoice.
                             @else
-                                AI Vision is unavailable because paid extraction is disabled in the server configuration. Enable INVOICE_AI_ENABLED, INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS and INVOICE_AI_NORMAL_MODE_ENABLED; production also requires an OpenAI Astra model and OPENAI_API_KEY. Local OCR and manual entry remain available.
+                                AI Vision is currently unavailable. Local OCR and manual entry remain available.
                             @endif
                         </p>
                     </fieldset>
-                    @if ($visionAvailable)
-                        <div class="invoice-privacy hidden" id="invoiceVisionConsent">
-                            <p id="invoiceVisionStatus" role="status"></p>
-                            @if ($finalTestEligible)
-                                <p class="invoice-final-test-banner" role="status"><strong>Single-request final-test mode is active.</strong> Only one image page is accepted. An explicit consent and scan action can initiate at most one OpenAI request for this invoice. Retries, targeted AI verification and model fallback are disabled. The response is archived privately for offline replay. Review it before any GRN transfer; nothing is saved automatically.</p>
-                                <label class="check"><input type="checkbox" id="invoiceAllowVision"> Allow this one-page invoice image to be sent to OpenAI Vision.</label>
-                            @else
-                                <label class="check"><input type="checkbox" id="invoiceAllowVision"> I authorize sending this invoice to {{ $visionName }} for extraction.</label>
-                                <p class="muted">Normal paid mode uses one OpenAI request per scan. Automatic retries, secondary AI verification and paid fallback are off. Product matching runs locally.</p>
-                            @endif
-                            <p>The POS sends invoice images through its server only with your permission. Local OCR loads its English language data from the POS.</p>
-                        </div>
-                    @elseif ($finalTestRequested)
-                        <p class="invoice-privacy" role="status">Single-request final-test configuration is enabled, but external extraction is disabled in this local demonstration. The archived response can be replayed offline; no AI request can be sent.</p>
-                    @endif
                 </section>
-
-                <aside class="invoice-upload-aside" aria-label="Invoice guidance and recent purchases">
-                    <section class="invoice-upload-guide">
-                        <h4><i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-                            {{ $companyArn ? 'From supplier invoice to company ARN' : 'From supplier invoice to GRN' }}
-                        </h4>
-                        <ul>
-                            <li>Extract supplier details, quantities and prices.</li>
-                            <li>{{ $companyArn ? 'Select or create products in the company Item Master.' : 'Match invoice lines against the Item Master.' }}</li>
-                            <li>{{ $companyArn ? 'Review the totals before confirming the company ARN.' : 'Review the totals before confirming the GRN.' }}</li>
-                        </ul>
-                    </section>
-                    <section class="invoice-recent">
-                        <div class="invoice-recent-heading">
-                            <h4><i class="fa-regular fa-clock" aria-hidden="true"></i> Recent purchases</h4>
-                            <a href="{{ route('purchases.index') }}">View purchases</a>
-                        </div>
-                        <div class="table-wrap"><table class="table">
-                            <thead><tr><th>Date</th><th>Supplier</th><th>Invoice no.</th><th class="num">Total</th></tr></thead>
-                            <tbody>
-                                @forelse ($purchases->take(5) as $recent)
-                                    <tr><td>{{ $recent->purchase_date }}</td><td>{{ $recent->supplier }}</td>
-                                        <td><a href="{{ route('purchases.show', $recent->id) }}">{{ $recent->invoice_no ?: $recent->ref_no }}</a></td>
-                                        <td class="num">{{ money($recent->total) }}</td></tr>
-                                @empty
-                                    <tr><td colspan="4" class="empty">No purchases yet.</td></tr>
-                                @endforelse
-                            </tbody>
-                        </table></div>
-                    </section>
-                    <p class="invoice-upload-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Use a clear, well-lit image or PDF. Include the full invoice, especially the totals and printed purchasing details.</p>
-                </aside>
 
                 <section class="invoice-review hidden" id="invoiceReview" aria-labelledby="invoiceReviewHeading">
                     <div class="invoice-review-heading">
                         <div>
 
                             <h4 id="invoiceReviewHeading" tabindex="-1">Review &amp; match</h4>
-                            <details class="invoice-details invoice-field-wide">
+                            <details class="invoice-details invoice-field-wide hidden">
                                 <summary>Extraction diagnostics</summary>
                                 <p id="invoiceExtractionMethod"></p>
                                 <p id="invoiceExtractionDetail" role="status"></p>
                                 <ul id="invoiceConfidenceDiagnostics"></ul>
                             </details>
-                            <p id="invoiceVisionRetryError" class="invoice-scan-error hidden" role="alert"></p>
+                            <div id="invoiceVisionRetryError" class="invoice-scan-error hidden" role="alert" aria-live="assertive"></div>
                             <p>{{ $companyArn
                                 ? 'Match each row to the company Item Master here. Select the supplier and confirm receipt on the company ARN form.'
                                 : 'Resolve genuine exceptions. The separate GRN form remains the final submission step.' }}</p>
@@ -406,11 +356,11 @@
 
                         </div>
                         <div class="invoice-product-workspace">
-                            <aside id="invoiceReviewPreview" aria-label="Invoice document preview"></aside>
                             <section class="invoice-products-section" aria-labelledby="invoiceItemsHeading">
                                 <div class="invoice-items-heading">
                                     <h5 id="invoiceItemsHeading">Invoice items</h5>
                                     <div class="invoice-item-toolbar">
+                                        <button class="btn btn-sm hidden" id="invoiceViewDocument" type="button" aria-haspopup="dialog" aria-controls="invoiceDocumentDialog"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> View invoice</button>
                                         <button class="btn btn-sm" id="invoiceAddItem" type="button">Add item</button>
                                         <button class="btn btn-sm hidden" id="invoiceUndoDelete" type="button" disabled>Undo delete</button>
                                         <button class="btn btn-sm" id="invoiceReviewFilter" type="button" aria-pressed="false">Needs review only</button>
@@ -477,13 +427,16 @@
                         <section class="invoice-card invoice-financial-card" aria-labelledby="invoiceTotalsHeading">
                             <div class="invoice-card-heading"><i class="fa-solid fa-calculator" aria-hidden="true"></i><h5 id="invoiceTotalsHeading">Financial summary</h5><span class="badge badge-green hidden" id="invoiceFinancialMatch">Financials Matched</span></div>
                             <dl class="invoice-financial-summary" aria-label="Invoice financial summary">
-                                <div><dt>Gross subtotal</dt><dd id="invoiceHeadlineGrossSubtotal">Unavailable</dd></div>
-                                <div><dt>Total discount</dt><dd id="invoiceHeadlineLineDiscount">Unavailable</dd></div>
-                                <div><dt>Current line total</dt><dd id="invoiceHeadlineGrandTotal">Unavailable</dd></div>
-                                <div><dt>Original printed total</dt><dd id="invoiceHeadlineOriginalTotal">Unavailable</dd></div>
-                                <div><dt>Difference from original</dt><dd id="invoiceHeadlineGrandDifference">Unavailable</dd></div>
+                                <div><dt>Gross subtotal</dt><dd id="invoiceHeadlineGrossSubtotal">Not available</dd></div>
+                                <div><dt>Total line discounts</dt><dd id="invoiceHeadlineLineDiscount">Not available</dd></div>
+                                <div><dt>Invoice-level discount</dt><dd id="invoiceHeadlineInvoiceDiscount">Not available</dd></div>
+                                <div><dt>Tax / VAT</dt><dd id="invoiceHeadlineTax">Not available</dd></div>
+                                <div><dt>Additional charges</dt><dd id="invoiceHeadlineCharges">Not available</dd></div>
+                                <div><dt>Invoice total</dt><dd id="invoiceHeadlineGrandTotal">Not available</dd></div>
+                                <div><dt>Printed total</dt><dd id="invoiceHeadlineOriginalTotal">Not available</dd></div>
+                                <div><dt>Reconciliation difference</dt><dd id="invoiceHeadlineGrandDifference">Not available</dd></div>
                             </dl>
-                            <details class="invoice-details">
+                            <details class="invoice-details hidden">
                                 <summary>Financial calculation details</summary>
                                 <dl class="invoice-financial-provenance" aria-label="Extracted and calculated financial values">
                                     <div><dt>Printed subtotal</dt><dd id="invoiceHeadlinePrintedSubtotal">Unavailable</dd></div>
@@ -539,7 +492,7 @@
                                 <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Reconciliation details</span><small id="invoiceReconciliationSummary" class="invoice-disclosure-summary"></small></summary><p id="invoiceReconciliationNotes"></p>
                             </details>
                             <div class="invoice-financial-review hidden" id="invoiceFinancialReview"></div>
-                            <section class="invoice-financial-review hidden" id="invoiceSourceReview" aria-label="Uncertain source readings"></section>
+                            <section class="invoice-financial-review hidden" id="invoiceSourceReview" aria-label="Invoice details to verify"></section>
                             <details class="invoice-details">
                                 <summary><i class="fa-solid fa-percent" aria-hidden="true"></i><span>Discount and tax treatment</span><small id="invoiceDiscountSummary" class="invoice-disclosure-summary"></small></summary>
                                 <div class="invoice-financial-controls">
@@ -564,7 +517,7 @@
                                     </div>
                                 </div>
                             </details>
-                            <details class="invoice-details">
+                            <details class="invoice-details hidden">
                                 <summary><i class="fa-solid fa-receipt" aria-hidden="true"></i><span>Extracted payment readings (advanced; not used)</span><small id="invoicePaymentSummary" class="invoice-disclosure-summary"></small></summary>
                                 <div class="invoice-fields">
                                     <div class="field"><label class="lbl" for="invoiceAmountPaid">Original extracted paid amount</label><input class="input" id="invoiceAmountPaid" inputmode="decimal" readonly></div>
@@ -592,7 +545,7 @@
                                 <summary><i class="fa-solid fa-users" aria-hidden="true"></i><span>Customer / bill-to details (reference only)</span><small id="invoiceCustomerSummary" class="invoice-disclosure-summary"></small></summary>
                                 <p class="muted" id="invoiceCustomerReference">No customer details identified.</p>
                             </details>
-                            <details class="invoice-raw">
+                            <details class="invoice-raw hidden">
                                 <summary><i class="fa-solid fa-code" aria-hidden="true"></i><span>Extraction diagnostics and source values</span><small id="invoiceDiagnosticsSummary" class="invoice-disclosure-summary"></small></summary>
                                 <div class="invoice-diagnostics">
                                     <section aria-label="Source and response">
@@ -634,6 +587,13 @@
                 </div>
             </div>
             <div class="invoice-footer-actions">
+                @if ($visionAvailable)
+                    <label class="invoice-vision-authorization hidden" id="invoiceVisionConsent">
+                        <input type="checkbox" id="invoiceAllowVision">
+                        <span>I authorize sending this invoice to {{ $visionName }} for extraction.</span>
+                    </label>
+                @endif
+                <div class="invoice-footer-buttons">
                 <button type="button" class="btn hidden" id="invoiceBack"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to upload</button>
                 <button type="button" class="btn" data-close><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>
                 @if ($showReplay)
@@ -649,6 +609,7 @@
                 @endif
                 <button type="button" class="btn btn-primary hidden" id="invoiceRetryScan"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Retry scan</button>
                 <button type="button" class="btn btn-success hidden" id="invoiceContinue"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> <span id="invoiceContinueLabel">{{ $companyArn ? 'Transfer to company ARN' : 'Transfer to GRN' }}</span></button>
+                </div>
             </div>
         </div>
         @if (!$companyArn && auth()->user()?->isAdmin())
@@ -659,13 +620,19 @@
                 </div>
             </details>
         @endif
+        <dialog class="invoice-document-dialog" id="invoiceDocumentDialog" aria-labelledby="invoiceDocumentTitle">
+            <header class="invoice-document-dialog-head">
+                <h4 id="invoiceDocumentTitle">Original invoice</h4>
+                <button type="button" class="btn btn-sm" id="invoiceDocumentClose" aria-label="Close invoice viewer"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </header>
+            <div class="invoice-document-viewer">
+                <img id="invoiceDocumentImage" class="hidden" alt="Original uploaded invoice">
+                <iframe id="invoiceDocumentPdf" class="hidden" title="Original uploaded PDF invoice"></iframe>
+            </div>
+        </dialog>
         <dialog class="invoice-consent-dialog" id="invoiceReviewConsent" aria-labelledby="invoiceReviewConsentTitle">
             <h4 id="invoiceReviewConsentTitle">Use {{ $visionName }} on this invoice?</h4>
-            @if ($finalTestEligible)
-                <p>This is the one external request allowed for this invoice. A timeout or provider failure will not be retried, and targeted AI verification will remain disabled. A budget rejection before dispatch does not submit an external request. The current review remains available.</p>
-            @else
-                <p>Each confirmed retry sends the invoice again. A blocked or failed request keeps the current review. A successful extraction refreshes source values while retaining manual corrections, product choices and source checks.</p>
-            @endif
+            <p>This sends the selected invoice to {{ $visionName }} for extraction.</p>
             <label class="check"><input type="checkbox" id="invoiceReviewAllowVision" autofocus> I authorize sending this invoice to {{ $visionName }} for extraction.</label>
             <div class="invoice-consent-actions">
                 <button type="button" class="btn" id="invoiceReviewConsentCancel">Keep current results</button>

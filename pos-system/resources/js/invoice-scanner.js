@@ -40,11 +40,18 @@ if (modal) {
     const rotateButton = document.getElementById('invoiceRotate');
     const removeButton = document.getElementById('invoiceRemove');
     const replaceButton = document.getElementById('invoiceReplace');
-    const previewToggle = document.getElementById('invoicePreviewToggle');
+    const viewInvoiceButton = document.getElementById('invoiceViewDocument');
+    const invoiceDocumentDialog = document.getElementById('invoiceDocumentDialog');
+    const invoiceDocumentImage = document.getElementById('invoiceDocumentImage');
+    const invoiceDocumentPdf = document.getElementById('invoiceDocumentPdf');
     const progress = document.getElementById('invoiceProgress');
     const progressText = document.getElementById('invoiceProgressText');
     const progressPercent = document.getElementById('invoiceProgressPercent');
     const progressBar = document.getElementById('invoiceProgressBar');
+    const progressFile = document.getElementById('invoiceProgressFile');
+    const progressMethod = document.getElementById('invoiceProgressMethod');
+    const progressAuthorization = document.getElementById('invoiceProgressAuthorization');
+    const progressElapsed = document.getElementById('invoiceProgressElapsed');
     const scanError = document.getElementById('invoiceScanError');
     const fileError = document.getElementById('invoiceFileError');
     const review = document.getElementById('invoiceReview');
@@ -70,8 +77,6 @@ if (modal) {
     const invoiceTaxTreatment = document.getElementById('invoiceTaxTreatment');
     const targetedRecovery = document.getElementById('invoiceTargetedRecovery');
     const targetedRecoveryItems = document.getElementById('invoiceTargetedRecoveryItems');
-    const previewExpand = document.getElementById('invoicePreviewExpand');
-    const previewSize = document.getElementById('invoicePreviewSize');
     const imageTools = document.getElementById('invoiceImageTools');
     const reviewFilter = document.getElementById('invoiceReviewFilter');
     const workspaceDocument = document.getElementById('invoiceWorkspaceDocument');
@@ -79,6 +84,7 @@ if (modal) {
     let previewFit = 'page';
     let scanStartedAt = null;
     let elapsedTimer = null;
+    let scanAuthorized = false;
 
     const itemsBody = document.getElementById('invoiceItems');
     const catalog = null;
@@ -132,6 +138,33 @@ if (modal) {
     const serverReplayAvailable = () => /^[a-f0-9]{64}$/.test(modal.dataset.replayDocumentHash || '');
     const mappingReview = document.getElementById('invoiceMappingReview');
     const mappingReviewContent = document.getElementById('invoiceMappingReviewContent');
+    const renderVisionFailure = (container, error, reviewing = false) => {
+        container.replaceChildren();
+        const description = describeVisionFailure(error, reviewing);
+        const headingEnd = description.indexOf('.');
+        const heading = document.createElement('strong');
+        heading.textContent = headingEnd === -1 ? description : description.slice(0, headingEnd + 1);
+        container.append(heading);
+        if (headingEnd !== -1 && description.slice(headingEnd + 1).trim()) {
+            const message = document.createElement('p');
+            message.textContent = description.slice(headingEnd + 1).trim();
+            container.append(message);
+        }
+        const diagnostics = [
+            error?.message,
+            error?.status ? `HTTP ${error.status}` : '',
+            error?.limit ? JSON.stringify(error.limit) : '',
+        ].filter(Boolean);
+        if (diagnostics.length) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Technical details';
+            const text = document.createElement('pre');
+            text.textContent = diagnostics.join('\n');
+            details.append(summary, text);
+            container.append(details);
+        }
+    };
     const renderMappings = (mappings) => {
         if (!mappingReviewContent) return;
         if (!mappings.length) {
@@ -308,35 +341,29 @@ if (modal) {
     };
 
     const updateVisionChoice = () => {
-        const status = document.getElementById('invoiceVisionStatus');
         const method = selectedExtractionMode();
         const aiOption = extractionMethodOptions.find((option) => option.value === 'ai');
         const canUseVision = Boolean(modal.dataset.visionUrl);
-        document.getElementById('invoiceVisionConsent')?.classList.toggle('hidden', method !== 'ai');
+        document.getElementById('invoiceVisionConsent')?.classList.toggle('hidden',
+            method !== 'ai' || modal.dataset.stage !== 'upload');
         aiOption.disabled = !canUseVision || (singleRequestMode && finalTestAttempted);
         if (singleRequestMode && finalTestAttempted) {
             if (allowVision) {
                 allowVision.checked = false;
                 allowVision.disabled = true;
             }
+            document.getElementById('invoiceVisionConsent')?.classList.add('hidden');
             if (aiOption.checked) {
                 document.querySelector('input[name="invoiceExtractionMethod"][value="ocr"]').checked = true;
             }
-            if (status) status.textContent = 'The one-request final-test attempt has been used or its submission is uncertain. Only local processing and offline replay are available.';
             document.getElementById('invoiceScanLabel').textContent = 'Scan locally';
             scanButton.disabled = scanInProgress || (selectedExtractionMode() !== 'manual' && !selectedFile);
             return;
         }
         if (allowVision) allowVision.disabled = false;
         if (method !== 'ai' && allowVision?.checked) allowVision.checked = false;
-        if (status) status.textContent = method === 'ai'
-            ? allowVision?.checked
-                ? `${visionName} is authorized for this invoice. The selected image will be sent for vision extraction.`
-                : `${visionName} is selected; authorize this invoice before extraction.`
-            : method === 'manual' ? 'Manual entry is selected. No OCR or AI request will be made.'
-                : 'Local OCR / PDF text extraction is selected. No external AI request will be made.';
         document.getElementById('invoiceScanLabel').textContent = method === 'ai'
-            ? `Extract with ${visionName}` : method === 'manual' ? 'Start manual entry' : 'Scan locally';
+            ? 'Scan invoice' : method === 'manual' ? 'Start manual entry' : 'Scan locally';
         scanButton.disabled = scanInProgress
             || (method !== 'manual' && !selectedFile)
             || (method === 'ai' && (!canUseVision || !allowVision?.checked));
@@ -356,17 +383,18 @@ if (modal) {
         modal.dataset.stage = stage;
         dialog.dataset.stage = stage;
         review.classList.toggle('hidden', stage !== 'review');
-        const previewHome = document.getElementById(stage === 'review' ? 'invoiceReviewPreview' : 'invoiceUploadPreview');
-        if (fileInfo.parentElement !== previewHome) previewHome.append(fileInfo);
         dialog.querySelector('.invoice-scanner-body').scrollTop = 0;
         scanButton.classList.toggle('hidden', stage !== 'upload');
         retryButton.classList.toggle('hidden', stage !== 'error');
         backButton.classList.toggle('hidden', stage !== 'review');
         continueButton.classList.toggle('hidden', stage !== 'review');
+        dialog.querySelectorAll('[data-close]').forEach((button) => {
+            button.classList.toggle('hidden', stage === 'scanning');
+        });
         footerValidation.classList.toggle('hidden', stage !== 'review');
         progress.classList.toggle('hidden', stage !== 'scanning');
         scanError.classList.toggle('hidden', stage !== 'error');
-        previewToggle.classList.toggle('hidden', stage !== 'review' || !selectedFile);
+        viewInvoiceButton.classList.toggle('hidden', stage !== 'review' || !selectedFile);
         visualReview?.setAvailable(stage === 'review' && /\.(?:jpe?g|png|webp)$/i.test(selectedFile?.name || ''));
         const canRetryVision = (stage === 'review' || stage === 'error') && modal.dataset.visionUrl && selectedFile
             && !(singleRequestMode && finalTestAttempted);
@@ -473,20 +501,27 @@ if (modal) {
         const elapsedSeconds = Math.max(0, Math.floor((Date.now() - scanStartedAt) / 1000));
         const minutes = Math.floor(elapsedSeconds / 60);
         const seconds = String(elapsedSeconds % 60).padStart(2, '0');
-        progressPercent.textContent = `Elapsed ${minutes}:${seconds} / 390s frontend limit`;
-        progressPercent.classList.remove('hidden');
+        progressElapsed.textContent = `Elapsed ${minutes}:${seconds}`;
     };
 
     const setProgress = (label, actualProgress = null) => {
         progress.classList.remove('hidden');
         progressText.textContent = label;
+        const method = selectedExtractionMode();
+        progressFile.textContent = selectedFile
+            ? `${selectedFile.name} · ${fileSize.textContent}` : 'Manual invoice entry';
+        progressMethod.textContent = method === 'ai' ? 'OpenAI Vision'
+            : method === 'manual' ? 'Manual entry' : 'Local OCR / PDF Text';
+        progressAuthorization.textContent = method === 'ai' && scanAuthorized
+            ? 'Authorized for this scan' : '';
         if (Number.isFinite(actualProgress)) {
             const percent = Math.max(0, Math.min(100, actualProgress * 100));
             progressBar.value = percent;
-            progressPercent.textContent = `${Math.round(percent)}% of current step`;
+            progressPercent.textContent = `Current page ${Math.round(percent)}%`;
             progressPercent.classList.remove('hidden');
         } else {
             progressBar.removeAttribute('value');
+            progressPercent.classList.add('hidden');
             updateElapsedIndicator();
         }
         updateElapsedIndicator();
@@ -494,6 +529,9 @@ if (modal) {
 
     const clearPreview = () => {
         pixels.clear();
+        if (invoiceDocumentDialog.open) invoiceDocumentDialog.close();
+        invoiceDocumentImage.removeAttribute('src');
+        invoiceDocumentPdf.removeAttribute('src');
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = null;
         imagePreview.src = '';
@@ -625,14 +663,11 @@ if (modal) {
         }
         fileError.textContent = '';
         fileError.classList.add('hidden');
-        scanError.textContent = '';
+        scanError.replaceChildren();
         scanError.classList.add('hidden');
-        modal.classList.remove('has-file', 'invoice-preview-collapsed');
+        modal.classList.remove('has-file');
         dialog.classList.remove('has-file');
-        previewToggle.setAttribute('aria-expanded', 'true');
-        previewToggle.textContent = 'Hide preview';
         clearPreview();
-        setExpandedPreview(false);
         previewZoom = 1;
         previewFit = 'page';
         updatePreviewZoom();
@@ -732,16 +767,18 @@ if (modal) {
         imagePreview.dataset.fit = previewFit;
         imagePreview.dataset.zoomed = String(previewZoom > 1);
     };
-    const setExpandedPreview = (expanded) => {
-        modal.classList.toggle('invoice-preview-expanded', expanded);
-        previewExpand.setAttribute('aria-pressed', String(expanded));
-        previewExpand.textContent = expanded ? 'Reduce' : 'Expand';
-    };
-    previewExpand.addEventListener('click', () => {
-        setExpandedPreview(!modal.classList.contains('invoice-preview-expanded'));
+    viewInvoiceButton.addEventListener('click', () => {
+        if (!selectedFile || !previewUrl) return;
+        const isPdf = selectedFile.type === 'application/pdf' || /\.pdf$/i.test(selectedFile.name);
+        invoiceDocumentImage.classList.toggle('hidden', isPdf);
+        invoiceDocumentPdf.classList.toggle('hidden', !isPdf);
+        if (isPdf) invoiceDocumentPdf.src = `${previewUrl}#view=FitH`;
+        else invoiceDocumentImage.src = previewUrl;
+        invoiceDocumentDialog.showModal();
     });
-    previewSize.addEventListener('input', () => {
-        dialog.style.setProperty('--invoice-preview-width', `${previewSize.value}px`);
+    document.getElementById('invoiceDocumentClose').addEventListener('click', () => invoiceDocumentDialog.close());
+    invoiceDocumentDialog.addEventListener('click', (event) => {
+        if (event.target === invoiceDocumentDialog) invoiceDocumentDialog.close();
     });
     imageTools.addEventListener('click', (event) => {
         const mode = event.target.closest('[data-preview-zoom]')?.dataset.previewZoom;
@@ -759,12 +796,6 @@ if (modal) {
         reviewFilter.setAttribute('aria-pressed', String(enabled));
         itemsBody.classList.toggle('invoice-filter-review', enabled);
     });
-    previewToggle.addEventListener('click', () => {
-        const collapsed = modal.classList.toggle('invoice-preview-collapsed');
-        if (collapsed) setExpandedPreview(false);
-        previewToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        previewToggle.textContent = collapsed ? 'Show preview' : 'Hide preview';
-    });
     removeButton.addEventListener('click', () => {
         selectedFile = null;
         cachedVision = null;
@@ -774,10 +805,8 @@ if (modal) {
         sessionStorage.removeItem(storageKey);
         clearPreview();
         fileInfo.classList.add('hidden');
-        modal.classList.remove('has-file', 'invoice-preview-collapsed');
+        modal.classList.remove('has-file');
         dialog.classList.remove('has-file');
-        previewToggle.setAttribute('aria-expanded', 'true');
-        previewToggle.textContent = 'Hide preview';
         review.classList.add('hidden');
         continueButton.classList.add('hidden');
         invoiceReconciliation.classList.add('hidden');
@@ -1595,17 +1624,13 @@ if (modal) {
         const fields = entries.filter(entry => entry.kind === 'field_evidence').length;
         const holds = entries.filter(entry => entry.purchaseHold).length;
         const reviewContext = sourceReviewContext();
-        const impactCounts = entries.reduce((counts, entry) => {
-            counts[sourceReviewImpact(entry, reviewContext)]++;
-            return counts;
-        }, { resolved: 0, reference_only: 0, unresolved_non_blocking: 0, unresolved_transaction_critical: 0 });
-        sourceReview.innerHTML = entries.length ? `<details><summary>Advanced source readings (${entries.length}) · Resolved ${impactCounts.resolved} · Reference only ${impactCounts.reference_only} · Unresolved, non-blocking ${impactCounts.unresolved_non_blocking} · Unresolved and transaction-critical ${impactCounts.unresolved_transaction_critical}</summary>` + entries.map((entry, index) => {
+        sourceReview.innerHTML = entries.length ? `<details><summary>Check flagged invoice details (${entries.length})</summary>` + entries.map((entry, index) => {
             const impact = sourceReviewImpact(entry, reviewContext);
             const impactLabel = {
-                resolved: 'Resolved',
+                resolved: 'Reviewed',
                 reference_only: 'Reference only',
-                unresolved_non_blocking: 'Unresolved but non-blocking',
-                unresolved_transaction_critical: 'Unresolved and transaction-critical',
+                unresolved_non_blocking: 'Optional check',
+                unresolved_transaction_critical: 'Required before transfer',
             }[impact];
             const keepCheckAvailable = entry.reviewGroup !== 'amendment'
                 && (impact === 'unresolved_transaction_critical'
@@ -1680,7 +1705,7 @@ if (modal) {
     const financialFieldTitle = (index, field) => index === null ? financialFieldLabels[field]
         : `Line ${index + 1} · ${financialFieldLabels[field]}`;
     const sourceDiscrepancy = (message) => /^(?:Row \d+.*printed amount.*does not reconcile|The printed Total Discount Amount.*does not reconcile|Reported aggregate discount does not match)/i.test(message);
-    const renderFinancialReview = ({ issues, calculatedLines }) => {
+    const renderFinancialReview = ({ issues }) => {
         const corrections = new Map();
         const affectedRows = new Set();
         const fieldControls = {
@@ -1708,14 +1733,8 @@ if (modal) {
             itemsBody.querySelector(`tr[data-item-index="${index}"] ${fieldControls[field]}`)
                 ?.closest('td')?.classList.add('invoice-financial-field-mismatch');
         });
-        const activeItems = activeInvoiceItems();
-        const lineCalculations = calculatedLines.flatMap((line, index) => {
-            const item = activeItems[index];
-            if (line.gross === null || (line.effectivePercentage === null && !Number(item.discount) && !item.discountPercentage)) return [];
-            return [`Line ${index + 1}: gross ${line.gross}${line.effectivePercentage === null ? '' : ` · effective discount ${line.effectivePercentage}%`}`];
-        });
         const sourceNotes = [...new Set([...scanWarnings, ...(extracted.financialWarnings || [])].filter(sourceDiscrepancy))];
-        financialReview.classList.toggle('hidden', !corrections.size && !lineCalculations.length && !sourceNotes.length);
+        financialReview.classList.toggle('hidden', !corrections.size && !sourceNotes.length);
         financialReview.innerHTML = [
             corrections.size ? '<p>Compare each reading with the source. Confirm any printed error with the supplier before entering a verified correction. To change a quantity, rate or percentage, edit the item row.</p>' : '',
             ...Array.from(corrections.values(), ({ index, field, current, comparisons }) => {
@@ -1736,8 +1755,6 @@ if (modal) {
             }),
             sourceNotes.length ? `<details><summary>Original discrepancy notes</summary>
                 ${sourceNotes.map(note => `<div>${esc(note)}</div>`).join('')}</details>` : '',
-            lineCalculations.length ? `<details><summary>Line calculations (${lineCalculations.length})</summary>
-                ${lineCalculations.map(line => `<div class="muted">${esc(line)}</div>`).join('')}</details>` : '',
         ].join('');
     };
     const setLineFinancialValue = (item, field, value) => {
@@ -1937,28 +1954,29 @@ if (modal) {
                 : !currencyMatches
                     ? `Invoice currency (${invoiceCurrency}) does not match POS currency (${baseCurrency}). This GRN form cannot preserve a different currency.`
                     : '';
-        const formatTotal = (amount) => presentInvoiceMoney(amount, invoiceCurrency) || 'Unavailable';
-        const headlineValue = (id, amount, provenance) => {
-            document.getElementById(id).textContent = `${formatTotal(amount)}${amount == null ? '' : ` · ${provenance}`}`;
+        const formatTotal = (amount) => presentInvoiceMoney(amount, invoiceCurrency) || 'Not available';
+        const headlineValue = (id, amount) => {
+            document.getElementById(id).textContent = formatTotal(amount);
         };
-        headlineValue('invoiceHeadlinePrintedSubtotal', extracted.totals.subtotal, 'extracted');
+        headlineValue('invoiceHeadlinePrintedSubtotal', extracted.totals.subtotal);
         document.getElementById('invoiceHeadlinePrintedSubtotal').parentElement.classList.toggle('hidden', extracted.totals.subtotal == null);
-        headlineValue('invoiceHeadlineGrossSubtotal', gross, 'calculated from quantity and rates');
-        headlineValue('invoiceHeadlineReportedDiscount', extracted.totals.reportedOverallDiscount,
-            extracted.totals.discountScope === 'unresolved' ? 'extracted; scope unresolved' : `extracted; ${extracted.totals.discountScope} scope`);
-        headlineValue('invoiceHeadlineLineDiscount', lineDiscount, 'current rows');
-        headlineValue('invoiceHeadlineNetSubtotal', audited.expectedNetSubtotal,
-            'calculated from quantity, rates and printed discounts');
-        headlineValue('invoiceHeadlineGrandTotal', currentPayableTotal, 'current payable');
-        headlineValue('invoiceHeadlineOriginalTotal', original, 'printed');
-        headlineValue('invoiceHeadlineGrandDifference', difference, 'original less current');
+        headlineValue('invoiceHeadlineGrossSubtotal', gross);
+        headlineValue('invoiceHeadlineReportedDiscount', extracted.totals.reportedOverallDiscount);
+        headlineValue('invoiceHeadlineLineDiscount', lineDiscount);
+        headlineValue('invoiceHeadlineInvoiceDiscount', value('invoiceDiscount'));
+        headlineValue('invoiceHeadlineTax', value('invoiceTax'));
+        headlineValue('invoiceHeadlineCharges', value('invoiceCharges'));
+        headlineValue('invoiceHeadlineNetSubtotal', audited.expectedNetSubtotal);
+        headlineValue('invoiceHeadlineGrandTotal', currentPayableTotal);
+        headlineValue('invoiceHeadlineOriginalTotal', original);
+        headlineValue('invoiceHeadlineGrandDifference', difference);
         const totals = extracted.totals;
         const quantities = auditInput.items.map(line => invoiceQuantityMilli(line.quantity));
         const currentQuantity = quantities.every(quantity => quantity != null)
             ? quantities.reduce((total, quantity) => total + quantity, 0) / 1000 : null;
         document.getElementById('invoiceQuantityAudit').textContent =
             [totals.printedQuantity, currentQuantity].map((v) => v ?? 'Unavailable').join(' / ');
-        headlineValue('invoiceDiscountDifference', totals.discountDifference, 'original readings');
+        headlineValue('invoiceDiscountDifference', totals.discountDifference);
         const layout = document.getElementById('invoiceLayoutEvidence');
         layout.textContent = [
             extracted.salesOrderNumber && 'Sales order ' + extracted.salesOrderNumber,
@@ -2194,18 +2212,56 @@ if (modal) {
             discount: line?.discount,
             discountPercentage: line?.discountPercentage,
         });
-        const discountInvalid = !discountCalculation.supported
-            && (line?.discount != null || line?.discountPercentage != null)
-            && !quantityInvalid && !priceInvalid;
+        const discountInvalid = Boolean(line?.verifyDiscount && line.discount == null && line.discountPercentage == null)
+            || (!discountCalculation.supported
+                && (line?.discount != null || line?.discountPercentage != null)
+                && !quantityInvalid && !priceInvalid);
+        const validationByField = {
+            product: productMissing,
+            unit: unitMissing,
+            quantity: quantityInvalid,
+            price: priceInvalid,
+            discount: discountInvalid,
+        };
         [
-            ['product', productMissing],
-            ['unit', unitMissing],
-            ['quantity', quantityInvalid],
-            ['price', priceInvalid],
-            ['discount', discountInvalid],
+            ...Object.entries(validationByField),
         ].forEach(([name, invalid]) => {
             const message = row.querySelector(`[data-validation="${name}"]`);
-            if (message) message.classList.toggle('hidden', !invalid);
+            if (message) {
+                message.classList.toggle('hidden', !invalid);
+                message.closest('td')?.classList.toggle('invoice-cell-invalid', invalid);
+            }
+        });
+        const sourceReviewBindings = {
+            code: { fields: ['code', 'barcode'], input: '.invoice-item-code' },
+            description: { fields: ['name', 'description'], input: '.invoice-item-name' },
+            quantity: { fields: ['quantity'], input: '.invoice-item-qty', validation: 'quantity' },
+            unit: { fields: ['unit'], input: '.invoice-item-source-unit', validation: 'unit' },
+            price: { fields: ['unitPrice'], input: '.invoice-item-price', validation: 'price' },
+            discount: { fields: ['discount', 'discountPercentage'], input: '.invoice-item-discount, .invoice-item-discount-percent', validation: 'discount' },
+        };
+        row.querySelectorAll('[data-source-review-field]').forEach((note) => {
+            const field = note.dataset.sourceReviewField;
+            const binding = sourceReviewBindings[field];
+            const manualField = binding?.fields.find((name) => line?.manualFields?.includes(name));
+            const manualInputSelector = {
+                code: '.invoice-item-code',
+                barcode: '.invoice-item-barcode',
+                name: '.invoice-item-name',
+                description: '.invoice-item-name',
+                quantity: '.invoice-item-qty',
+                unit: '.invoice-item-source-unit',
+                unitPrice: '.invoice-item-price',
+                discount: '.invoice-item-discount',
+                discountPercentage: '.invoice-item-discount-percent',
+            }[manualField];
+            const input = row.querySelector(manualInputSelector || binding?.input);
+            const resolvedBySelection = field === 'unit' ? !unitMissing
+                : ['code', 'description'].includes(field) ? !productMissing : false;
+            const corrected = Boolean(binding && (resolvedBySelection
+                || (manualField && Boolean(input?.value.trim()) && !validationByField[binding.validation])));
+            note.classList.toggle('hidden', corrected);
+            note.closest('td')?.classList.toggle('invoice-cell-review', !corrected);
         });
         row.querySelectorAll('input, select').forEach((input) => {
             const validation = input.classList.contains('invoice-item-match') ? productMissing
@@ -2632,7 +2688,40 @@ if (modal) {
             ? presentInvoiceMoney(calculated.netLineTotal, extracted.currency) || calculated.netLineTotal
             : 'Unavailable';
     };
+    const closeRowActionMenus = (except = null) => {
+        itemsBody.querySelectorAll('.invoice-action-menu:not([hidden])').forEach((menu) => {
+            if (menu === except) return;
+            menu.hidden = true;
+            document.querySelector(`[aria-controls="${menu.id}"]`)?.setAttribute('aria-expanded', 'false');
+        });
+    };
+    const positionRowActionMenu = (toggle, menu) => {
+        const anchor = toggle.getBoundingClientRect();
+        menu.hidden = false;
+        const bounds = menu.getBoundingClientRect();
+        const left = Math.max(8, Math.min(anchor.left, window.innerWidth - bounds.width - 8));
+        const top = anchor.bottom + bounds.height <= window.innerHeight - 8 || anchor.top < bounds.height
+            ? Math.min(anchor.bottom, window.innerHeight - bounds.height - 8)
+            : anchor.top - bounds.height;
+        menu.style.left = `${left}px`;
+        menu.style.top = `${Math.max(8, top)}px`;
+    };
     itemsBody.addEventListener('click', (event) => {
+        const actionToggle = event.target.closest('.invoice-action-menu-toggle');
+        if (actionToggle) {
+            const menu = document.getElementById(actionToggle.getAttribute('aria-controls'));
+            if (!menu) return;
+            if (!menu.hidden) {
+                menu.hidden = true;
+                actionToggle.setAttribute('aria-expanded', 'false');
+                return;
+            }
+            closeRowActionMenus(menu);
+            positionRowActionMenu(actionToggle, menu);
+            actionToggle.setAttribute('aria-expanded', 'true');
+            if (event.detail === 0) menu.querySelector('[role="menuitem"]')?.focus();
+            return;
+        }
         const rememberButton = event.target.closest('.invoice-remember-match');
         if (rememberButton) {
             const index = Number(rememberButton.dataset.index);
@@ -2695,6 +2784,12 @@ if (modal) {
             const detail = document.getElementById(detailsButton.getAttribute('aria-controls'));
             detail.hidden = !detail.hidden;
             detailsButton.setAttribute('aria-expanded', String(!detail.hidden));
+            const menu = detailsButton.closest('.invoice-action-menu');
+            if (menu) {
+                menu.hidden = true;
+                menu.closest('.invoice-action-cell').querySelector('.invoice-action-menu-toggle')
+                    ?.setAttribute('aria-expanded', 'false');
+            }
             return;
         }
         const button = event.target.closest('.invoice-row-edit');
@@ -2704,6 +2799,36 @@ if (modal) {
         button.textContent = editing ? 'Done' : 'Edit';
         button.setAttribute('aria-expanded', String(editing));
     });
+    itemsBody.addEventListener('keydown', (event) => {
+        const item = event.target.closest('[role="menuitem"]');
+        const menu = item?.closest('.invoice-action-menu');
+        if (menu && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            const items = [...menu.querySelectorAll('[role="menuitem"]')];
+            const index = items.indexOf(item);
+            items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+            return;
+        }
+        if (event.key === 'Escape' && menu) {
+            event.preventDefault();
+            const toggle = menu.closest('.invoice-action-cell').querySelector('.invoice-action-menu-toggle');
+            menu.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.focus();
+            return;
+        }
+        if (event.key === 'ArrowDown' && event.target.matches('.invoice-action-menu-toggle')) {
+            event.preventDefault();
+            event.target.click();
+            return;
+        }
+        if (event.key === 'Escape') closeRowActionMenus();
+    });
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest('.invoice-action-cell')) closeRowActionMenus();
+    });
+    document.addEventListener('scroll', () => closeRowActionMenus(), true);
+    window.addEventListener('resize', () => closeRowActionMenus());
 
     const renderItems = (invoiceItems) => {
         const visibleItems = invoiceItems.map((line, index) => ({ line, index }))
@@ -2802,6 +2927,35 @@ if (modal) {
                 .filter(({ entry }) => Number(entry.row) === sourceRowNumber);
             const codeEvidenceUnreadable = sourceEntries.some(({ entry }) =>
                 entry.field === 'product_code' && ['unreadable', 'ambiguous', 'uncertain'].includes(entry.status));
+            const productIdentityResolved = hasReliableDescriptionProductResolution({
+                matchResult: result,
+                selectedProductId: selectedId,
+                unitCompatible: unitResolved,
+                identityConflict: Boolean(line.layoutConflict),
+            });
+            const reviewImpactContext = {
+                resolvedProductRows: productIdentityResolved ? new Set([sourceRowNumber]) : new Set(),
+            };
+            const sourceReviewFields = new Set();
+            sourceEntries.forEach(({ entry }) => {
+                const uncertain = entry.association_uncertain || entry.alternatives?.length
+                    || entry.reviewClassification === 'needs_review'
+                    || ['unreadable', 'ambiguous', 'uncertain'].includes(entry.status);
+                if (!uncertain || entry.checked
+                    || ['resolved', 'reference_only'].includes(sourceReviewImpact(entry, reviewImpactContext))) return;
+                const field = String(entry.field || '').trim().toLowerCase().replace(/[.\\s-]+/g, '_');
+                const reviewField = /product_code|barcode/.test(field) ? 'code'
+                    : /product_(?:name|description)|(?:^|_)description$|item_name/.test(field) ? 'description'
+                        : /quantity/.test(field) ? 'quantity'
+                            : /(?:^|_)unit(?:_|$)/.test(field) ? 'unit'
+                                : /discount/.test(field) ? 'discount'
+                                    : /price|rate|purchase_cost|line_amount/.test(field) ? 'price' : null;
+                if (reviewField) sourceReviewFields.add(reviewField);
+            });
+            if (codeEvidenceUnreadable && !productIdentityResolved) sourceReviewFields.add('code');
+            const sourceReviewNote = (field, label) => sourceReviewFields.has(field)
+                ? `<small class="invoice-cell-review-note hidden" data-source-review-field="${field}">Verify ${label}.</small>`
+                : '';
             const secondaryEvidence = sourceEntries.map(({ entry, entryIndex }) =>
                 `<button type="button" class="invoice-warning-link" data-invoice-source-entry="invoiceSourceEntry${entryIndex}">${esc(String(entry.field || 'Source reading').replaceAll('_', ' '))}</button>`).join('');
             const internalCodeEvidence = (line.handwrittenInternalCodes || []).map((entry) => [
@@ -2835,14 +2989,14 @@ if (modal) {
                     ? esc(presentInvoiceMoney(line.discount, extracted?.currency) || String(line.discount))
                     : '—';
             const lineTotal = line.lineTotal ?? line.calculatedLineTotal ?? '';
-            return `<tr class="${unmatched ? 'invoice-item-unmatched' : ''} ${line.needsReview ? 'invoice-item-review' : ''} ${edited ? 'invoice-manually-edited' : ''}" data-item-index="${index}" data-uncertain-code="${codeEvidenceUnreadable && !line.manualFields.includes('code')}" data-unit-resolved="${unitResolved ? 'true' : 'false'}">
+            return `<tr class="${unmatched ? 'invoice-item-unmatched' : ''} ${line.needsReview ? 'invoice-item-review' : ''} ${edited ? 'invoice-manually-edited' : ''}" data-item-index="${index}" data-uncertain-code="${sourceReviewFields.has('code') && !line.manualFields.includes('code')}" data-unit-resolved="${unitResolved ? 'true' : 'false'}">
                 <td>${visibleIndex + 1}</td>
-                <td><span class="invoice-cell-value" data-display-value="invoice-item-code"></span><input class="input invoice-item-code" aria-label="${lineLabel}: original invoice product code" value="${esc(line.code || '')}" data-original-value="${esc(line.originalValues.code)}" maxlength="64"><input class="input invoice-item-barcode" aria-label="${lineLabel}: barcode" value="${esc(line.barcode || '')}" data-original-value="${esc(line.originalValues.barcode)}" maxlength="64" placeholder="Barcode"></td>
-                <td><span class="invoice-cell-value" data-display-value="invoice-item-name"></span><input class="input invoice-item-name" aria-label="${lineLabel}: description" value="${esc(line.description || line.name || '')}" data-original-value="${esc(line.originalValues.name)}" maxlength="200"></td>
-                <td class="num"><span class="invoice-cell-value" data-display-value="invoice-item-qty"></span><input class="input invoice-item-qty num" aria-label="${lineLabel}: quantity" inputmode="decimal" value="${line.quantity ?? ''}" data-original-value="${esc(line.originalValues.quantity)}"><small class="invoice-row-error hidden" data-validation="quantity">Enter a quantity that remains positive after rounding to three decimals.</small></td>
-                <td><span class="invoice-cell-value" data-display-value="invoice-item-unit"></span><input class="input invoice-item-source-unit" aria-label="${lineLabel}: invoice unit" value="${esc(line.unit || '')}" maxlength="32" placeholder="Invoice unit"><select class="input invoice-item-unit" aria-label="${lineLabel}: POS purchase unit">${unitOptions}</select><small class="invoice-row-error hidden" data-validation="unit">${companyArnMode ? 'Enter an invoice unit.' : 'Choose a matching POS unit.'}</small></td>
-                <td class="num"><span class="invoice-cell-value" data-money data-display-value="invoice-item-price"></span><input class="input invoice-item-price num" aria-label="${lineLabel}: gross unit price" inputmode="decimal" value="${line.unitPrice ?? ''}" data-original-value="${esc(line.originalValues.unitPrice)}">${evidenceControls ? `<details><summary>Printed price and discount</summary>${evidenceControls}</details>` : ''}<small class="invoice-row-error hidden" data-validation="price">Enter a valid unit price.</small></td>
-                <td class="num"><span class="invoice-cell-value invoice-item-discount-primary">${discountDisplay}</span><input class="input invoice-item-discount-percent num" aria-label="${lineLabel}: discount percentage" type="number" step="0.01" min="0" max="100" value="${line.discountPercentage ?? line.calculatedDiscountPercentage ?? ''}" data-original-value="${esc(line.originalValues.discountPercentage)}" placeholder="Discount %"><input class="input invoice-item-discount num" aria-label="${lineLabel}: discount amount" inputmode="decimal" value="${line.discount ?? line.calculatedDiscountAmount ?? ''}" data-original-value="${esc(line.originalValues.discount)}" placeholder="Discount amount"><details class="invoice-row-extra"><summary>Tax</summary><input class="input invoice-item-tax num" aria-label="${lineLabel}: tax" inputmode="decimal" value="${line.tax ?? ''}" data-original-value="${esc(line.originalValues.tax)}"></details></td>
+                <td><span class="invoice-cell-value" data-display-value="invoice-item-code"></span>${sourceReviewNote('code', 'code')}<input class="input invoice-item-code" aria-label="${lineLabel}: original invoice product code" value="${esc(line.code || '')}" data-original-value="${esc(line.originalValues.code)}" maxlength="64"><input class="input invoice-item-barcode" aria-label="${lineLabel}: barcode" value="${esc(line.barcode || '')}" data-original-value="${esc(line.originalValues.barcode)}" maxlength="64" placeholder="Barcode"></td>
+                <td><span class="invoice-cell-value" data-display-value="invoice-item-name"></span>${sourceReviewNote('description', 'description')}<input class="input invoice-item-name" aria-label="${lineLabel}: description" value="${esc(line.description || line.name || '')}" data-original-value="${esc(line.originalValues.name)}" maxlength="200"></td>
+                <td class="num"><span class="invoice-cell-value" data-display-value="invoice-item-qty"></span>${sourceReviewNote('quantity', 'quantity')}<input class="input invoice-item-qty num" aria-label="${lineLabel}: quantity" inputmode="decimal" value="${line.quantity ?? ''}" data-original-value="${esc(line.originalValues.quantity)}"><small class="invoice-row-error hidden" data-validation="quantity">Enter a positive quantity.</small></td>
+                <td><span class="invoice-cell-value" data-display-value="invoice-item-unit"></span>${sourceReviewNote('unit', 'unit')}<input class="input invoice-item-source-unit" aria-label="${lineLabel}: invoice unit" value="${esc(line.unit || '')}" maxlength="32" placeholder="Invoice unit"><select class="input invoice-item-unit" aria-label="${lineLabel}: POS purchase unit">${unitOptions}</select><small class="invoice-row-error hidden" data-validation="unit">${companyArnMode ? 'Enter invoice unit.' : 'Choose POS unit.'}</small></td>
+                <td class="num"><span class="invoice-cell-value" data-money data-display-value="invoice-item-price"></span>${sourceReviewNote('price', 'price')}<input class="input invoice-item-price num" aria-label="${lineLabel}: gross unit price" inputmode="decimal" value="${line.unitPrice ?? ''}" data-original-value="${esc(line.originalValues.unitPrice)}">${evidenceControls ? `<details><summary>Printed price and discount</summary>${evidenceControls}</details>` : ''}<small class="invoice-row-error hidden" data-validation="price">Enter a valid price.</small></td>
+                <td class="num"><span class="invoice-cell-value invoice-item-discount-primary">${discountDisplay}</span>${sourceReviewNote('discount', 'discount')}<input class="input invoice-item-discount-percent num" aria-label="${lineLabel}: discount percentage" type="number" step="0.01" min="0" max="100" value="${line.discountPercentage ?? line.calculatedDiscountPercentage ?? ''}" data-original-value="${esc(line.originalValues.discountPercentage)}" placeholder="Discount %"><input class="input invoice-item-discount num" aria-label="${lineLabel}: discount amount" inputmode="decimal" value="${line.discount ?? line.calculatedDiscountAmount ?? ''}" data-original-value="${esc(line.originalValues.discount)}" placeholder="Discount amount"><details class="invoice-row-extra"><summary>Tax</summary><input class="input invoice-item-tax num" aria-label="${lineLabel}: tax" inputmode="decimal" value="${line.tax ?? ''}" data-original-value="${esc(line.originalValues.tax)}"></details><small class="invoice-row-error hidden" data-validation="discount">Check discount.</small></td>
                 <td class="num"><span class="invoice-item-net-unit-price">${calculatedRate.supported ? esc(displayRate(calculatedRate.unitCost)) : 'Unavailable'}</span></td>
                 <td class="num"><span class="invoice-cell-value" data-money data-display-value="invoice-item-total"></span><input class="input invoice-item-total num" aria-label="${lineLabel}: calculated final line total" value="${lineTotal}" readonly></td>
                 <td class="invoice-match-cell">
@@ -2859,12 +3013,17 @@ if (modal) {
                     ${canManageMappings && line.matchSelectionIsManual && selectedId && supplierSelect.value
                         ? `<button type="button" class="btn btn-sm invoice-remember-match" data-index="${index}">Remember approved match</button>`
                         : ''}
-                    <small class="invoice-row-error hidden" data-validation="product">${companyArnMode ? 'Select or create a company product.' : 'Select an existing Item Master product.'}</small>
+                    <small class="invoice-row-error hidden" data-validation="product">${companyArnMode ? 'Choose company product.' : 'Choose Item Master product.'}</small>
                 </td>
                 <td class="invoice-action-cell">
+                    <div class="invoice-row-actions">
                     <button type="button" class="btn btn-sm invoice-row-edit" aria-label="Edit ${lineLabel.toLowerCase()}" aria-expanded="false">Edit</button>
-                    <button type="button" class="btn btn-sm invoice-row-details" aria-label="Details for ${lineLabel.toLowerCase()}" title="Row details" aria-controls="invoiceRowDetails${index}" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
-                    <button type="button" class="btn btn-sm invoice-row-delete" aria-label="Delete ${lineLabel.toLowerCase()}">Delete</button>
+                    <button type="button" class="btn btn-sm invoice-action-menu-toggle" aria-label="More actions for ${lineLabel.toLowerCase()}" title="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="invoiceRowMenu${index}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="invoice-action-menu" id="invoiceRowMenu${index}" role="menu" aria-label="Actions for ${lineLabel.toLowerCase()}" hidden>
+                        <button type="button" class="btn invoice-row-details" role="menuitem" aria-label="Details for ${lineLabel.toLowerCase()}" aria-controls="invoiceRowDetails${index}" aria-expanded="false"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> View details</button>
+                        <button type="button" class="btn invoice-row-delete" role="menuitem" aria-label="Delete ${lineLabel.toLowerCase()}"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Delete</button>
+                    </div>
                 </td>
             </tr>
             <tr class="invoice-detail-row" id="invoiceRowDetails${index}" hidden><td colspan="11">
@@ -3314,7 +3473,9 @@ if (modal) {
         const previousReview = preserveReview ? captureReviewForRetry() : null;
         if (!preserveReview) extracted = null;
         scanInProgress = true;
+        scanAuthorized = aiSelected && Boolean(allowVision?.checked);
         scanStartedAt = Date.now();
+        progressElapsed.textContent = 'Elapsed 0:00';
         elapsedTimer = window.setInterval(updateElapsedIndicator, 1000);
         updateElapsedIndicator();
         scanController = new AbortController();
@@ -3433,7 +3594,7 @@ if (modal) {
                 if (!signal.aborted) {
                     if (allowVision) allowVision.checked = false;
                     updateVisionChoice();
-                    reviewVisionError.textContent = describeVisionFailure(error, true);
+                    renderVisionFailure(reviewVisionError, error, true);
                     reviewVisionError.classList.remove('hidden');
                 }
                 setStage('review');
@@ -3448,13 +3609,14 @@ if (modal) {
             updateVisionChoice();
             const detail = describeVisionFailure(error);
             toast(detail, 'err');
-            scanError.textContent = detail;
+            renderVisionFailure(scanError, error);
             setStage('error');
         } finally {
             window.clearInterval(elapsedTimer);
             elapsedTimer = null;
             scanStartedAt = null;
             scanInProgress = false;
+            scanAuthorized = false;
             scanController = null;
             setStage(modal.dataset.stage);
             window.requestAnimationFrame(focusInitial);
