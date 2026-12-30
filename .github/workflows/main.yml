@@ -137,9 +137,9 @@ jobs:
             echo 'POS_ADMIN_EMAIL=admin@pos.local'
             printf "POS_ADMIN_PASSWORD='%s'\n" "$ADMIN_PASSWORD"
             printf "POS_DEPLOY_TOKEN='%s'\n" "$DEPLOY_TOKEN"
-            echo 'INVOICE_AI_ENABLED=false'
-            echo 'INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS=false'
-            echo 'INVOICE_AI_NORMAL_MODE_ENABLED=false'
+            echo 'INVOICE_AI_ENABLED=true'
+            echo 'INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS=true'
+            echo 'INVOICE_AI_NORMAL_MODE_ENABLED=true'
             echo 'INVOICE_AI_PROVIDER=openai'
             echo 'OPENAI_INVOICE_MODEL=gpt-6.3-astra'
             echo 'OPENAI_INVOICE_BUDGET_USD=4.00'
