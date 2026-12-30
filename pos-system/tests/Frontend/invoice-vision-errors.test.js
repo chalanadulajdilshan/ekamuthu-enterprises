@@ -8,12 +8,29 @@ describe('invoice failure review', () => {
         [{status:504},'network'], [{kind:'network'},'network'], [{status:422},'authorization'],
         [{status:403},'authorization'], [{kind:'consent'},'authorization'],
         [{limit:{limit_type:'per_minute'}},'request_limit'], [{status:502},'provider'],
-    ])('keeps the restriction visible and offers a separate local action for %j', (failure, kind) => {
+    ])('shows a concise, actionable summary for %j', (failure, kind) => {
         const error = {...failure, message:'Exact server detail'};
         expect(classifyVisionFailure(error)).toBe(kind);
-        expect(describeVisionFailure(error)).toContain('Exact server detail');
         expect(describeVisionFailure(error)).toContain('Scan locally');
-        expect(describeVisionFailure(error,true)).toContain('current review and selected invoice are preserved');
+        expect(describeVisionFailure(error,true)).toContain('Your current review is preserved.');
+    });
+
+    it('confirms that a backend-rejected cumulative request was not submitted', () => {
+        const message = describeVisionFailure({
+            status: 503,
+            limit: {limit_type: 'normal_request_budget', external_request_submitted: false},
+            message: 'The cumulative normal-mode request limit has been reached. No external request was submitted.',
+        });
+        expect(message).toContain('AI request limit reached.');
+        expect(message).toContain('No external request was submitted.');
+        expect(message).toContain('Your uploaded invoice is still available.');
+        expect(message).toContain('Scan locally');
+    });
+
+    it('does not claim that a request was avoided when status is uncertain', () => {
+        const message = describeVisionFailure({status: 504, message: 'Gateway timeout'});
+        expect(message).toContain('The request status is unknown.');
+        expect(message).not.toContain('No external request was submitted.');
     });
 
     const row = {quantity:26,unitPrice:218000,discountPercentage:8500,lineTotal:28};

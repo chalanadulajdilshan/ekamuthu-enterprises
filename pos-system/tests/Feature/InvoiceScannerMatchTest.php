@@ -895,11 +895,10 @@ class InvoiceScannerMatchTest extends TestCase
             ->assertSee('value="manual"', false)
             ->assertSee('value="ai" disabled', false)
             ->assertSee('Paid — OpenAI Vision')
-            ->assertSee('AI Vision is unavailable because paid extraction is disabled in the server configuration.', false)
-            ->assertSee('INVOICE_AI_ENABLED, INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS and INVOICE_AI_NORMAL_MODE_ENABLED', false);
+            ->assertSee('AI Vision is currently unavailable. Local OCR and manual entry remain available.', false);
     }
 
-    public function test_missing_openai_credential_is_named_in_disabled_vision_message(): void
+    public function test_missing_openai_credential_keeps_paid_method_disabled_without_exposing_config_details(): void
     {
         config([
             'app.env' => 'production',
@@ -915,7 +914,8 @@ class InvoiceScannerMatchTest extends TestCase
         $this->get(route('purchases.index'))->assertOk()
             ->assertSee('Paid — OpenAI Vision')
             ->assertSee('value="ai" disabled', false)
-            ->assertSee('OPENAI_API_KEY is not configured in the server environment.', false);
+            ->assertSee('AI Vision is currently unavailable. Local OCR and manual entry remain available.', false)
+            ->assertDontSee('OPENAI_API_KEY', false);
     }
 
     public function test_legacy_astra_normal_mode_exposes_the_current_prompt_and_schema_versions(): void
@@ -951,8 +951,9 @@ class InvoiceScannerMatchTest extends TestCase
         $page = $this->get(route('purchases.index'))->assertOk()
             ->assertSee('data-single-request-final-test="true"', false)
             ->assertSee('data-vision-pages="1"', false)
-            ->assertSee('Single-request final-test mode is active.', false)
-            ->assertSee('Allow this one-page invoice image to be sent to OpenAI Vision.', false)
+            ->assertSee('id="invoiceAllowVision"', false)
+            ->assertSee('I authorize sending this invoice to OpenAI Vision for extraction.', false)
+            ->assertDontSee('Single-request final-test mode is active.', false)
             ->assertSee('id="invoiceReplaySaved"', false)
             ->assertSee('id="invoiceSaveOfflineReview"', false);
 
