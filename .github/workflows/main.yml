@@ -137,6 +137,17 @@ jobs:
             echo 'POS_ADMIN_EMAIL=admin@pos.local'
             printf "POS_ADMIN_PASSWORD='%s'\n" "$ADMIN_PASSWORD"
             printf "POS_DEPLOY_TOKEN='%s'\n" "$DEPLOY_TOKEN"
+            echo 'INVOICE_AI_ENABLED=false'
+            echo 'INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS=false'
+            echo 'INVOICE_AI_NORMAL_MODE_ENABLED=false'
+            echo 'INVOICE_AI_PROVIDER=openai'
+            echo 'OPENAI_INVOICE_MODEL=gpt-6.3-astra'
+            echo 'OPENAI_INVOICE_BUDGET_USD=4.00'
+            echo 'OPENAI_INVOICE_MAX_PRIMARY_ATTEMPTS=1'
+            echo 'INVOICE_AI_NORMAL_REQUEST_BUDGET=1'
+            echo 'OPENAI_INVOICE_MAX_VERIFICATIONS=0'
+            echo 'INVOICE_AI_MAX_RETRIES=0'
+            # OPENAI_API_KEY must be supplied by the persistent hosting environment, not FTP.
           } > .env
           # FTP skips .git* files, so give empty runtime folders a placeholder.
           for d in storage/framework/sessions storage/framework/views storage/framework/cache/data \

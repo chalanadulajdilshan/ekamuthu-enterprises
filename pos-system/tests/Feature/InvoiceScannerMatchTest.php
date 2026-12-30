@@ -885,13 +885,37 @@ class InvoiceScannerMatchTest extends TestCase
             'invoice_ai.allow_external' => false,
             'invoice_ai.normal_mode_enabled' => false,
             'invoice_ai.single_request_final_test' => false,
+            'invoice_ai.provider' => 'openai',
+            'invoice_ai.openai_model' => \App\Services\InvoiceVision\OpenAi::ASTRA_MODEL,
+            'invoice_ai.keys.openai' => 'test-openai',
         ]);
 
         $this->get(route('purchases.index'))->assertOk()
             ->assertSee('value="ocr" checked', false)
             ->assertSee('value="manual"', false)
             ->assertSee('value="ai" disabled', false)
-            ->assertSee('AI Vision is disabled until normal paid mode is explicitly enabled', false);
+            ->assertSee('Paid — OpenAI Vision')
+            ->assertSee('AI Vision is unavailable because paid extraction is disabled in the server configuration.', false)
+            ->assertSee('INVOICE_AI_ENABLED, INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS and INVOICE_AI_NORMAL_MODE_ENABLED', false);
+    }
+
+    public function test_missing_openai_credential_is_named_in_disabled_vision_message(): void
+    {
+        config([
+            'app.env' => 'production',
+            'invoice_ai.enabled' => true,
+            'invoice_ai.allow_external' => true,
+            'invoice_ai.normal_mode_enabled' => true,
+            'invoice_ai.single_request_final_test' => false,
+            'invoice_ai.provider' => 'openai',
+            'invoice_ai.openai_model' => \App\Services\InvoiceVision\OpenAi::ASTRA_MODEL,
+            'invoice_ai.keys.openai' => null,
+        ]);
+
+        $this->get(route('purchases.index'))->assertOk()
+            ->assertSee('Paid — OpenAI Vision')
+            ->assertSee('value="ai" disabled', false)
+            ->assertSee('OPENAI_API_KEY is not configured in the server environment.', false);
     }
 
     public function test_legacy_astra_normal_mode_exposes_the_current_prompt_and_schema_versions(): void
