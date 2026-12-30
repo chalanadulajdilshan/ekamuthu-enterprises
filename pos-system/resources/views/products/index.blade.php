@@ -2,6 +2,14 @@
 @section('title', 'Item Master')
 
 @section('content')
+@if (request()->filled('invoice_product_created'))
+<script>
+localStorage.setItem('pos.invoiceScan.createdProduct', JSON.stringify({
+    code: @json(request('invoice_product_created')),
+    name: @json(request('invoice_product_created_name')),
+}));
+</script>
+@endif
 <div class="page-head">
     <h2>Item Master</h2>
     <div class="spacer"></div>

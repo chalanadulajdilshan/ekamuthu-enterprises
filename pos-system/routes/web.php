@@ -112,6 +112,10 @@ Route::middleware(['auth', 'branch'])->group(function () {
     Route::middleware('admin')->group(function () {
         Route::get('/products/search', [ProductController::class, 'search'])->name('products.search');
         Route::get('/products/next-code', [ProductController::class, 'nextCode'])->name('products.next-code');
+        Route::post('/products/invoice-handoff', [ProductController::class, 'beginInvoiceProduct'])
+            ->name('products.invoice-handoff');
+        Route::post('/products/invoice-register', [ProductController::class, 'store'])
+            ->block(60, 10)->name('products.invoice-store');
         Route::resource('products', ProductController::class)->except(['show']);
         Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::get('/categories/{category}/sub-categories', [SubCategoryController::class, 'forCategory'])->name('categories.subs');
@@ -132,6 +136,21 @@ Route::middleware(['auth', 'branch'])->group(function () {
         // Purchasing: PO -> GRN (partial receiving) -> supplier invoice -> payment / return
         Route::resource('purchase-orders', PurchaseOrderController::class)->only(['index', 'create', 'store', 'show']);
         Route::post('/purchase-orders/{purchaseOrder}/status', [PurchaseOrderController::class, 'status'])->name('purchase-orders.status');
+        Route::post('/purchases/invoice-scan/match', [PurchaseController::class, 'matchInvoice'])->name('purchases.invoice-scan.match');
+        Route::post('/purchases/invoice-scan/transfer', [PurchaseController::class, 'reviewTransfer'])->name('purchases.invoice-scan.transfer');
+        Route::post('/purchases/invoice-scan/mappings', [PurchaseController::class, 'approveInvoiceMatch'])
+            ->middleware('admin')->name('purchases.invoice-scan.mappings.approve');
+        Route::post('/purchases/invoice-scan/mappings/{mapping}/deactivate', [PurchaseController::class, 'deactivateInvoiceMatch'])
+            ->middleware('admin')->name('purchases.invoice-scan.mappings.deactivate');
+        Route::get('/purchases/invoice-scan/mappings', [PurchaseController::class, 'invoiceMappings'])
+            ->middleware('admin')->name('purchases.invoice-scan.mappings.index');
+        Route::post('/purchases/invoice-scan/vision', \App\Http\Controllers\InvoiceVisionController::class)
+            ->middleware('throttle:6,1')->name('purchases.invoice-scan.vision');
+        Route::post('/purchases/invoice-scan/replay', [\App\Http\Controllers\InvoiceVisionController::class, 'replay'])
+            ->middleware('throttle:30,1')->name('purchases.invoice-scan.replay');
+        Route::post('/purchases/invoice-scan/replay/review',
+            [\App\Http\Controllers\InvoiceVisionController::class, 'saveReview'])
+            ->middleware('throttle:30,1')->name('purchases.invoice-scan.replay.review');
         Route::get('/purchases/invoices', [PurchaseController::class, 'invoices'])->name('purchases.invoices');
         Route::resource('purchases', PurchaseController::class)->only(['index', 'create', 'store', 'show']);
         Route::resource('purchase-returns', PurchaseReturnController::class)->only(['index', 'create', 'store', 'show'])

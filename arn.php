@@ -3,6 +3,91 @@
 include 'class/include.php';
 include './auth.php';
 
+$scannerImport = null;
+if (isset($_POST['scanner_handoff']) || isset($_POST['scanner_signature'])) {
+    $handoffJson = is_string($_POST['scanner_handoff'] ?? null) ? $_POST['scanner_handoff'] : '';
+    $signature = is_string($_POST['scanner_signature'] ?? null) ? $_POST['scanner_signature'] : '';
+    $secret = getenv('COMPANY_ARN_HANDOFF_SECRET');
+    $handoff = strlen($handoffJson) <= 1048576 ? json_decode($handoffJson, true) : null;
+    $valid = is_string($secret) && strlen($secret) >= 32
+        && is_array($handoff)
+        && hash_equals(hash_hmac('sha256', $handoffJson, $secret), $signature)
+        && isset($handoff['issued_at'], $handoff['nonce'], $handoff['invoice'])
+        && is_int($handoff['issued_at'])
+        && abs(time() - $handoff['issued_at']) <= 300
+        && is_string($handoff['nonce'])
+        && preg_match('/^[A-Za-z0-9-]{1,100}$/', $handoff['nonce'])
+        && is_array($handoff['invoice'])
+        && !empty($handoff['invoice']['number'])
+        && is_array($handoff['invoice']['items'] ?? null)
+        && count($handoff['invoice']['items']) > 0;
+    if ($valid) {
+        foreach ($handoff['invoice']['items'] as $line) {
+            if (!is_array($line)
+                || !isset($line['quantity'], $line['unit_price'], $line['line_total'])
+                || !is_int($line['quantity'])
+                || $line['quantity'] < 1
+                || !is_numeric($line['unit_price'])
+                || !is_numeric($line['line_total'])) {
+                $valid = false;
+                break;
+            }
+        }
+    }
+    if (!$valid) {
+        http_response_code(400);
+        exit('Invalid, expired, or incomplete company ARN handoff.');
+    }
+    // Resolve signed IDs against the catalog without any stock availability join.
+    $lookup = Database::getInstance()->DB_CON->prepare(
+        'SELECT i.id,i.code,i.name,i.brand AS brand_id,b.name AS brand,i.invoice_price,i.discount,i.note
+         FROM item_master i JOIN brands b ON b.id=i.brand WHERE i.id=? AND i.is_active=1'
+    );
+    foreach ($handoff['invoice']['items'] as $index => $line) {
+        $lookup->execute([$line['company_item_id'] ?? 0]);
+        $product = $lookup->get_result()->fetch_assoc();
+        if (!$product) {
+            http_response_code(422);
+            exit('A mapped product is missing or inactive. Refresh the scanner matches.');
+        }
+        $units = ItemMaster::receivingUnits($product['note']);
+        unset($product['note']);
+        $line['product'] = $product;
+        $line['units'] = $units;
+        if ($units) {
+            $unit = trim($line['unit']);
+            $factor = !strcasecmp($unit, $units['stockUnit']) ? 1
+                : (!strcasecmp($unit, $units['invoiceUnit']) ? $units['factor'] : 0);
+            if (!$factor || $line['quantity'] > intdiv(2147483647, $factor)) {
+                http_response_code(422);
+                exit('Invoice unit or quantity conflicts with the Item Master conversion.');
+            }
+            $line['printed_quantity'] = $line['quantity'];
+            $line['printed_unit'] = $unit;
+            $line['quantity'] *= $factor;
+            $line['unit'] = $units['stockUnit'];
+            foreach (['unit_price','gross_unit_price'] as $field) {
+                $cents = (int)round($line[$field] * 100);
+                if ($cents % $factor) {
+                    http_response_code(422);
+                    exit('Stock unit cost cannot be represented at two decimals. Review the invoice.');
+                }
+                $line[$field] = number_format($cents / $factor / 100, 2, '.', '');
+            }
+        }
+        $handoff['invoice']['items'][$index] = $line;
+    }
+    $handoff['accepted_at'] = time();
+    $_SESSION['company_arn_scanner_import'] = $handoff;
+}
+
+$scannerImport = $_SESSION['company_arn_scanner_import'] ?? null;
+if (is_array($scannerImport)
+    && (!isset($scannerImport['accepted_at']) || time() - (int) $scannerImport['accepted_at'] > 1800)) {
+    unset($_SESSION['company_arn_scanner_import']);
+    $scannerImport = null;
+}
+
 $DOCUMENT_TRACKING = new DocumentTracking($doc_id);
 
 // Get the last inserted package id
@@ -321,6 +406,14 @@ $arn_id = $COMPANY_PROFILE_DETAILS->company_code . '/ARN/00/' . ($lastId + 1);
                                                 <label for="remark" class="form-label">Remarks</label>
                                                 <textarea id="remark" name="remark" class="form-control" rows="4"
                                                     placeholder="Enter any remarks or notes..."></textarea>
+                                            </div>
+
+                                            <div id="companyArnImportPanel" class="col-12 alert alert-info mt-3 d-none" role="status">
+                                                <strong>Reviewed scanner invoice</strong>
+                                                <p class="mb-1">Select the supplier and every product from this company database. Printed supplier codes are reference text only; they are not company item IDs.</p>
+                                                <p class="mb-2">Payments remain separate. Confirm each quantity is already in the company's stock unit; no pack conversion is configured.</p>
+                                                <div id="companyArnImportSummary"></div>
+                                                <div id="companyArnImportLines" class="mt-2"></div>
                                             </div>
 
 
@@ -709,9 +802,17 @@ $arn_id = $COMPANY_PROFILE_DETAILS->company_code . '/ARN/00/' . ($lastId + 1);
     <?php include 'supplier-payment-model.php' ?>
     <?php include 'supplier-master-model.php' ?>
 
+    <script>
+        window.companyArnScannerImport = <?php
+            echo json_encode(
+                $scannerImport,
+                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            );
+        ?>;
+    </script>
 
     <!-- JAVASCRIPT -->
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="assets/libs/jquery/jquery.min.js"></script>
     <!-- add js files -->
     <script src="ajax/js/arn-master.js"></script>
     <script src="ajax/js/common.js"></script>

@@ -2,15 +2,26 @@
 @section('title', $product->exists ? 'Edit Item' : 'New Item')
 
 @section('content')
+@php
+    $handoffToken = $invoiceHandoffToken ?? null;
+@endphp
 <div class="page-head">
-    <a href="{{ route('products.index') }}" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i></a>
+    @if ($handoffToken)
+        <a href="{{ route('purchases.index', ['scanner' => 1, 'invoice_review' => $handoffToken]) }}" class="btn btn-ghost" title="Cancel product creation and return to invoice review"><i class="fa-solid fa-arrow-left"></i></a>
+    @else
+        <a href="{{ route('products.index') }}" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i></a>
+    @endif
     <h2>{{ $product->exists ? 'Edit: '.$product->name : 'New Item' }}</h2>
 </div>
 
 <form class="card card-pad" method="post" enctype="multipart/form-data" id="productForm"
-      action="{{ $product->exists ? route('products.update', $product) : route('products.store') }}">
+      action="{{ $product->exists ? route('products.update', $product) : route($handoffToken ? 'products.invoice-store' : 'products.store') }}">
     @csrf
     @if ($product->exists) @method('PUT') @endif
+    @if ($handoffToken)
+        <input type="hidden" name="invoice_handoff_token" value="{{ $handoffToken }}">
+        <input type="hidden" name="invoice_row_index" value="{{ $invoiceRowIndex }}">
+    @endif
 
     {{-- 1. Category -> Sub category -> Brand (these build the product code) --}}
     <div class="grid-3">
@@ -47,7 +58,7 @@
         <div class="field">
             <label class="lbl">Item code *
                 <label class="check" style="float:right;font-weight:normal">
-                    <input type="checkbox" name="auto_code" value="1" id="fAuto" @checked(old('auto_code', ! $product->exists))> Auto
+                    <input type="checkbox" name="auto_code" value="1" id="fAuto" @checked($handoffToken || old('auto_code', ! $product->exists)) @disabled($handoffToken)> Auto
                 </label>
             </label>
             <input class="input" name="code" id="fCode" value="{{ old('code', $product->code) }}" maxlength="40" placeholder="Select category, sub category and brand">
@@ -81,7 +92,9 @@
     <div class="grid-3">
         <div class="field"><label class="lbl">Re-order level</label><input class="input" type="number" step="0.001" min="0" name="reorder_level" value="{{ old('reorder_level', $product->reorder_level ?? 0) }}"></div>
         @unless ($product->exists)
-            <div class="field"><label class="lbl">Opening stock ({{ $currentBranch->name }})</label><input class="input" type="number" step="0.001" name="opening_stock" value="{{ old('opening_stock', 0) }}"></div>
+            <div class="field"><label class="lbl">Opening stock ({{ $currentBranch->name }})</label><input class="input" type="number" step="0.001" name="opening_stock" value="{{ $handoffToken ? 0 : old('opening_stock', 0) }}" @readonly($handoffToken)>
+                @if ($handoffToken)<small>Stock will be received when the GRN is submitted.</small>@endif
+            </div>
         @endunless
         <div class="field">
             <label class="lbl">Image (max 2 MB)</label>

@@ -13,6 +13,8 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Events\QueryExecuted;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -61,6 +63,286 @@ class HardwareFeaturesTest extends TestCase
         return (float) DB::table('product_stocks')->where('branch_id', $this->branch->id)->where('product_id', $p->id)->value('qty');
     }
 
+    public function test_failed_grn_rolls_back_stock_cost_supplier_balance_and_document_number(): void
+    {
+        Setting::store(['cost_from_sell_pct' => '']);
+        $product = $this->product('Rollback fixture', 'pcs', 450);
+        $before = $this->purchaseState($product);
+        $failure = new RuntimeException('Synthetic failure after writing supplier balance');
+        $raised = false;
+        DB::listen(function (QueryExecuted $query) use (&$raised, $failure): void {
+            $table = preg_quote($query->connection->getTablePrefix().'suppliers', '/');
+            if (! $raised && preg_match('/^update\s+`?'.$table.'`?\s+set\s+`?balance/i', $query->sql)) {
+                $raised = true;
+                throw $failure;
+            }
+        });
+
+        $this->withoutExceptionHandling();
+        $data = [
+            'supplier_id' => $this->supplier->id,
+            'invoice_no' => 'QA-ROLLBACK',
+            'purchase_date' => now()->toDateString(),
+            'payment_method' => 'credit',
+            'paid' => 0,
+            'items' => [['product_id' => $product->id, 'qty' => 2, 'unit_cost' => 25]],
+        ];
+        try {
+            $this->post(route('purchases.store'), $data);
+            $this->fail('Expected the synthetic failure after the supplier write.');
+        } catch (RuntimeException $actual) {
+            $this->assertSame($failure, $actual);
+        }
+
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->post(route('purchases.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(2, $this->stock($product));
+        $this->assertEquals(50, (float) $this->supplier->fresh()->balance);
+        $this->assertSame($before['number'] + 1, $this->purchaseState($product)['number']);
+    }
+
+    public function test_supplier_scoped_invoice_duplicate_checks_guard_real_mysql_purchase_writes(): void
+    {
+        $product = $this->product('Supplier duplicate fixture', 'pcs', 450);
+        $other = Supplier::create(['name' => 'Other test supplier', 'is_active' => true]);
+        $data = [
+            'supplier_id' => $this->supplier->id, 'invoice_no' => 'QA-DUP-SCOPED',
+            'purchase_date' => now()->toDateString(), 'payment_method' => 'credit', 'total' => 25,
+            'items' => [['product_id' => $product->id, 'unit' => 'pcs', 'unit_factor' => 1, 'qty' => 1, 'unit_cost' => 25]],
+        ];
+        $before = $this->purchaseState($product);
+        $this->post(route('purchases.store'), $data + ['invoice_transfer' => 'test'])
+            ->assertSessionHasErrors(['invoice_payment_verified']);
+        $this->assertSame($before, $this->purchaseState($product));
+        $review = $data + ['invoice_transfer' => 'test', 'invoice_payment_verified' => '1'];
+        $reviewResponse = $this->postJson(route('purchases.invoice-scan.transfer'), $review)->assertOk();
+        $review['invoice_transfer'] = $reviewResponse->json('token');
+        $changed = $review;
+        $changed['items'][0]['qty'] = 2;
+        $changed['items'][0]['unit_cost'] = 12.5;
+        $this->postJson(route('purchases.store'), $changed)->assertJsonValidationErrors('items');
+        unset($changed['items'][0]['unit_cost']);
+        $this->postJson(route('purchases.store'), $changed)->assertJsonValidationErrors('items.0.unit_cost');
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->post(route('purchases.store'), $review)
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $before = $this->purchaseState($product);
+        $data['invoice_no'] = ' qa-dup-scoped ';
+        $this->post(route('purchases.store'), $data)->assertSessionHasErrors(['invoice_no']);
+        $this->assertSame($before, $this->purchaseState($product));
+        $data['supplier_id'] = $other->id;
+        $this->post(route('purchases.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(2, $this->stock($product));
+        $this->assertEquals(25, (float) $other->fresh()->balance);
+    }
+
+    public function test_failure_during_purchase_items_rolls_back_grn_inventory_and_supplier_balance(): void
+    {
+        $product = $this->product('Purchase items rollback fixture', 'pcs', 450);
+        $before = $this->purchaseState($product);
+        $failure = new RuntimeException('Synthetic purchase-item failure');
+        $raised = false;
+        DB::listen(function (QueryExecuted $query) use (&$raised, $failure): void {
+            if (! $raised && str_starts_with(strtolower(ltrim($query->sql)), 'insert into `purchase_items`')) {
+                $raised = true;
+                throw $failure;
+            }
+        });
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->post(route('purchases.store'), [
+                'supplier_id' => $this->supplier->id,
+                'invoice_no' => 'QA-ITEM-ROLLBACK',
+                'purchase_date' => now()->toDateString(),
+                'payment_method' => 'credit',
+                'paid' => 0,
+                'items' => [['product_id' => $product->id, 'qty' => 2, 'unit_cost' => 25]],
+            ]);
+            $this->fail('Expected synthetic purchase-item failure.');
+        } catch (RuntimeException $actual) {
+            $this->assertSame($failure, $actual);
+        }
+
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->assertSame(0.0, (float) $this->supplier->fresh()->balance);
+    }
+
+    public function test_failure_during_inventory_update_rolls_back_grn_header_items_and_supplier_balance(): void
+    {
+        $product = $this->product('Inventory rollback fixture', 'pcs', 450);
+        $before = $this->purchaseState($product);
+        $failure = new RuntimeException('Synthetic inventory update failure');
+        $raised = false;
+        DB::listen(function (QueryExecuted $query) use (&$raised, $failure): void {
+            if (! $raised && str_starts_with(strtolower(ltrim($query->sql)), 'update `products`')) {
+                $raised = true;
+                throw $failure;
+            }
+        });
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->post(route('purchases.store'), [
+                'supplier_id' => $this->supplier->id,
+                'invoice_no' => 'QA-INVENTORY-ROLLBACK',
+                'purchase_date' => now()->toDateString(),
+                'payment_method' => 'credit',
+                'paid' => 0,
+                'items' => [['product_id' => $product->id, 'qty' => 2, 'unit_cost' => 25]],
+            ]);
+            $this->fail('Expected synthetic inventory failure.');
+        } catch (RuntimeException $actual) {
+            $this->assertSame($failure, $actual);
+        }
+
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->assertSame(0.0, (float) $this->supplier->fresh()->balance);
+    }
+
+    public function test_failure_during_grn_payment_record_rolls_back_all_writes(): void
+    {
+        $product = $this->product('Payment rollback fixture', 'pcs', 450);
+        $before = $this->purchaseState($product);
+        $failure = new RuntimeException('Synthetic purchase payment record failure');
+        $raised = false;
+        DB::listen(function (QueryExecuted $query) use (&$raised, $failure): void {
+            if (! $raised && str_starts_with(strtolower(ltrim($query->sql)), 'insert into `purchases`')) {
+                $raised = true;
+                throw $failure;
+            }
+        });
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->post(route('purchases.store'), [
+                'supplier_id' => $this->supplier->id,
+                'invoice_no' => 'QA-PAYMENT-ROLLBACK',
+                'purchase_date' => now()->toDateString(),
+                'payment_method' => 'cash',
+                'paid' => 25,
+                'items' => [['product_id' => $product->id, 'qty' => 2, 'unit_cost' => 25]],
+            ]);
+            $this->fail('Expected synthetic payment-record failure.');
+        } catch (RuntimeException $actual) {
+            $this->assertSame($failure, $actual);
+        }
+
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->assertSame(0.0, (float) $this->supplier->fresh()->balance);
+    }
+
+    public function test_repeated_duplicate_grn_submission_does_not_create_or_stock_twice(): void
+    {
+        $product = $this->product('Repeated duplicate fixture', 'pcs', 450);
+        $data = [
+            'supplier_id' => $this->supplier->id,
+            'invoice_no' => 'QA-REPEAT-DUPLICATE',
+            'purchase_date' => now()->toDateString(),
+            'payment_method' => 'credit',
+            'paid' => 0,
+            'items' => [['product_id' => $product->id, 'qty' => 2, 'unit_cost' => 25]],
+        ];
+
+        $this->post(route('purchases.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
+        $before = $this->purchaseState($product);
+        $this->post(route('purchases.store'), $data)->assertSessionHasErrors(['invoice_no']);
+
+        $this->assertSame($before, $this->purchaseState($product));
+        $this->assertEquals(2, $this->stock($product));
+        $this->assertEquals(50, (float) $this->supplier->fresh()->balance);
+    }
+
+    public function test_scanner_payments_are_verified_before_posting(): void
+    {
+        $product = $this->product('Scanner payment fixture', 'pcs', 450);
+        $data = [
+            'supplier_id' => $this->supplier->id, 'invoice_no' => 'QA-PAY-VALIDATION',
+            'purchase_date' => '2026-12-01', 'total' => 100,
+            'due_date' => '2026-12-31', 'invoice_transfer' => 'offline',
+            'invoice_payment_verified' => '1', 'note' => 'Reference QA-22',
+            'items' => [['product_id' => $product->id, 'unit' => 'pcs', 'unit_factor' => 1, 'qty' => 1.25, 'unit_cost' => 80]],
+        ];
+        $before = $this->purchaseState($product);
+        $reviewResponse = $this->postJson(route('purchases.invoice-scan.transfer'), $data)->assertOk();
+        $data['invoice_transfer'] = $reviewResponse->json('token');
+        foreach ([['cash', 101], ['credit', 1], ['card', null]] as [$method, $paid]) {
+            $this->post(route('purchases.store'), $data + ['payment_method' => $method, 'paid' => $paid])
+                ->assertSessionHasErrors('paid');
+            $this->assertSame($before, $this->purchaseState($product));
+        }
+        $balance = 0;
+        foreach ([['cash', 100], ['credit', 0], ['cash', 40], ['bank', 40], ['cheque', 40], ['card', 40]] as $i => [$method, $paid]) {
+            $payment = $data;
+            $payment['invoice_no'] = 'QA-PAY-'.$i;
+            $reviewResponse = $this->postJson(route('purchases.invoice-scan.transfer'), $payment)->assertOk();
+            $payment['invoice_transfer'] = $reviewResponse->json('token');
+            $this->post(route('purchases.store'), $payment + [
+                'payment_method' => $method, 'paid' => $paid,
+            ])->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertDatabaseHas('purchases', [
+                'invoice_no' => 'QA-PAY-'.$i, 'payment_method' => $method, 'paid' => $paid,
+                'total' => 100, 'settled' => $paid, 'due_date' => $data['due_date'], 'note' => $data['note'],
+            ]);
+            $balance += 100 - $paid;
+            $this->assertEquals($balance, $this->supplier->fresh()->balance);
+            $this->assertEquals(($i + 1) * 1.25, $this->stock($product));
+        }
+    }
+
+    private function purchaseState(Product $product): array
+    {
+        return [
+            'purchases' => DB::table('purchases')->count(),
+            'items' => DB::table('purchase_items')->count(),
+            'movements' => DB::table('stock_movements')->count(),
+            'stock' => $this->stock($product),
+            'cost' => $product->fresh()->cost_price,
+            'balance' => $this->supplier->fresh()->balance,
+            'number' => (int) DB::table('doc_sequences')->where('key', 'purchase:'.$this->branch->id)->value('last_no'),
+        ];
+    }
+
+    public function test_reviewed_fractional_rates_are_extended_before_rounding(): void
+    {
+        $product = $this->product('Fractional purchase', 'pcs', 1800);
+        $review = [
+            'invoice_transfer' => 'fractional', 'invoice_payment_verified' => '1',
+            'supplier_id' => $this->supplier->id, 'purchase_date' => '2026-12-28', 'total' => 5457.38,
+            'payment_method' => 'credit', 'paid' => 0, 'invoice_no' => 'QA-ROUND-'.$product->id,
+            'items' => [
+                ['product_id' => $product->id, 'unit' => 'pcs', 'unit_factor' => 1, 'qty' => 3, 'unit_cost' => '1245.375'],
+                ['product_id' => $product->id, 'unit' => 'pcs', 'unit_factor' => 1, 'qty' => 2, 'unit_cost' => '860.625'],
+            ],
+        ];
+        $reviewResponse = $this->postJson(route('purchases.invoice-scan.transfer'), $review)->assertOk();
+        $review['invoice_transfer'] = $reviewResponse->json('token');
+        $changed = $review;
+        $changed['items'][1]['unit_cost'] = '860.626';
+        $this->postJson(route('purchases.store'), $changed)->assertJsonValidationErrors('items');
+        $this->post(route('purchases.store'), $review)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('purchase_items', ['product_id' => $product->id, 'unit_cost' => '1245.375', 'line_total' => '3736.13']);
+        $this->assertDatabaseHas('purchase_items', ['product_id' => $product->id, 'unit_cost' => '860.625', 'line_total' => '1721.25']);
+        $this->assertEquals(5457.38, $this->supplier->fresh()->balance);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'qty' => 5, 'unit_cost' => '1091.4760']);
+    }
+
+    public function test_grn_rejects_quantity_that_rounds_to_zero(): void
+    {
+        $product = $this->product('Quantity precision fixture', 'pcs', 450);
+        $before = $this->purchaseState($product);
+
+        $this->post(route('purchases.store'), [
+            'supplier_id' => $this->supplier->id,
+            'purchase_date' => now()->toDateString(),
+            'invoice_no' => 'QA-ZERO-PRECISION',
+            'payment_method' => 'credit',
+            'items' => [['product_id' => $product->id, 'qty' => '0.0004', 'unit_cost' => 25]],
+        ])->assertSessionHasErrors(['items']);
+
+        $this->assertSame($before, $this->purchaseState($product));
+    }
+
     public function test_full_hardware_flow(): void
     {
         // ---- Item with a Bundle unit; cost = selling price - 40% ----
@@ -104,7 +386,7 @@ class HardwareFeaturesTest extends TestCase
         $this->assertEquals(650, (float) $sale->change_amount);
         $this->assertEquals(4350, (float) $sale->cash_amount);
         $this->assertEquals(5000, (float) $sale->card_amount);
-        $this->assertEquals(5610, (float) $sale->cost_total); // 8000*.6 + 3*270
+        $this->assertEquals(4800 + (3 * 270), (float) $sale->cost_total); // Configured cost-from-sell rule per sold unit
         $this->assertEquals(37, $this->stock($pipe));
         $this->get(route('pos.receipt', $sale))->assertOk()->assertSee('Bundle')->assertSee('Paid (Card)');
 
@@ -155,6 +437,16 @@ class HardwareFeaturesTest extends TestCase
         $this->assertEquals(10000, (float) $this->supplier->fresh()->balance);
 
         // ---- Damaged stock ----
+        $damagePrefix = 'DMG-'.$this->branch->code.'-';
+        $damageSequenceKey = 'damage:'.$this->branch->id;
+        $lastDamageReference = (int) DB::table('damages')->where('ref_no', 'like', $damagePrefix.'%')
+            ->selectRaw('COALESCE(MAX(CAST(SUBSTRING(ref_no, ?) AS UNSIGNED)), 0) AS last_no', [strlen($damagePrefix) + 1])
+            ->value('last_no');
+        $lastDamageSequence = (int) (DB::table('doc_sequences')->where('key', $damageSequenceKey)->value('last_no') ?? 0);
+        DB::table('doc_sequences')->updateOrInsert(
+            ['key' => $damageSequenceKey],
+            ['last_no' => max($lastDamageReference, $lastDamageSequence)],
+        );
         $this->post(route('stock.damages.store'), ['product_id' => $pipe->id, 'qty' => 2, 'reason' => 'broken', 'damage_date' => now()->toDateString()])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertEquals(50, $this->stock($pipe));
         $this->assertEquals(540, (float) DB::table('damages')->latest('id')->value('total_cost'));

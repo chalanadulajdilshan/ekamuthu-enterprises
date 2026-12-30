@@ -7,8 +7,10 @@ class Database
     private $name;
     private $user;
     private $password;
+    private $port = 3306;
 
     public $DB_CON;
+    public $transactionActive = false;
 
     private function __construct()
     {
@@ -30,11 +32,39 @@ class Database
             $this->DB_CON = '';
         }
 
+        $environmentConnection = [
+            'host' => getenv('EKAMUTHU_DB_HOST'),
+            'name' => getenv('EKAMUTHU_DB_NAME'),
+            'user' => getenv('EKAMUTHU_DB_USER'),
+            'password' => getenv('EKAMUTHU_DB_PASSWORD'),
+        ];
+        if (array_filter($environmentConnection, static function ($value) {
+            return $value !== false && $value !== '';
+        })) {
+            foreach ($environmentConnection as $key => $value) {
+                if ($value === false || $value === '') {
+                    throw new RuntimeException('Incomplete environment database connection settings.');
+                }
+            }
+
+            $this->host = $environmentConnection['host'];
+            $this->name = $environmentConnection['name'];
+            $this->user = $environmentConnection['user'];
+            $this->password = $environmentConnection['password'];
+            $environmentPort = getenv('EKAMUTHU_DB_PORT');
+            if ($environmentPort !== false && $environmentPort !== '') {
+                if (!ctype_digit($environmentPort) || (int) $environmentPort < 1 || (int) $environmentPort > 65535) {
+                    throw new RuntimeException('Invalid environment database port.');
+                }
+                $this->port = (int) $environmentPort;
+            }
+        }
+
         // Ensure all PHP date() calls use local time (DB timestamps rely on this)
         date_default_timezone_set('Asia/Colombo');
 
         // Create ONE connection only
-        $this->DB_CON = mysqli_connect($this->host, $this->user, $this->password, $this->name);
+        $this->DB_CON = mysqli_connect($this->host, $this->user, $this->password, $this->name, $this->port);
 
         if (!$this->DB_CON) {
             die("Database connection failed: " . mysqli_connect_error());
@@ -71,6 +101,9 @@ class Database
         $result = mysqli_query($this->DB_CON, $query);
 
         if (!$result) {
+            if ($this->transactionActive) {
+                throw new RuntimeException('Database transaction query failed: ' . mysqli_error($this->DB_CON));
+            }
             die("SQL Error: " . mysqli_error($this->DB_CON) . "<br>Query: " . $query);
         }
 

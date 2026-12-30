@@ -1,0 +1,38 @@
+<?php
+
+return [
+    // Deployment-approved supplier ID => exact printed names. Never infer aliases from brands.
+    'supplier_aliases' => json_decode((string) env('INVOICE_SUPPLIER_ALIASES', '{}'), true) ?: [],
+    'enabled' => env('INVOICE_AI_ENABLED', false),
+    'visual_transcription' => env('INVOICE_AI_VISUAL_TRANSCRIPTION', false),
+    'allow_external' => env('INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS', false),
+    'normal_mode_enabled' => env('INVOICE_AI_NORMAL_MODE_ENABLED', false),
+    'provider' => env('INVOICE_AI_PROVIDER', 'groq'),
+    'model' => env('INVOICE_AI_MODEL'),
+    'openai_model' => env('OPENAI_INVOICE_MODEL'),
+    'openai_reasoning_effort' => env('OPENAI_INVOICE_REASONING_EFFORT', 'high'),
+    'original_detail_confirmed' => env('OPENAI_INVOICE_ORIGINAL_CONFIRMED', false),
+    'openai_image_detail' => env('OPENAI_INVOICE_IMAGE_DETAIL', 'high'),
+    'openai_targeted_verification' => env('OPENAI_INVOICE_TARGETED_VERIFICATION', false),
+    'budget_usd' => max(0, (float) env('OPENAI_INVOICE_BUDGET_USD', 4.00)),
+    'max_primary_attempts' => max(1, (int) env('OPENAI_INVOICE_MAX_PRIMARY_ATTEMPTS', 5)),
+    'normal_request_budget' => max(1, (int) env('INVOICE_AI_NORMAL_REQUEST_BUDGET', 100)),
+    'single_request_final_test' => false,
+    'single_request_guard_path' => storage_path('app/private/invoice-vision-final-test'),
+    'ledger' => env('INVOICE_AI_LEDGER', storage_path('app/private/astra-usage.jsonl')),
+    'normal_ledger' => env('OPENAI_INVOICE_NORMAL_LEDGER',
+        storage_path('app/private/invoice-vision-normal-usage.jsonl')),
+    'replay_archive_path' => env('INVOICE_AI_REPLAY_ARCHIVE_PATH',
+        storage_path('app/private/invoice-vision-replays')),
+    'max_verifications' => max(0, (int) env('OPENAI_INVOICE_MAX_VERIFICATIONS', 0)),
+    'max_output_tokens' => max(1, min(25000, (int) env('OPENAI_INVOICE_MAX_OUTPUT_TOKENS', 8000))),
+    'timeout' => (int) env('INVOICE_AI_TIMEOUT', 60),
+    'retries' => (int) env('INVOICE_AI_MAX_RETRIES', 0),
+    'max_pages' => 12,
+    'max_bytes' => 10 * 1024 * 1024,
+    'keys' => [
+        'openai' => env('OPENAI_API_KEY'),
+        'gemini' => env('GEMINI_API_KEY'),
+        'groq' => env('GROQ_API_KEY'),
+    ],
+];

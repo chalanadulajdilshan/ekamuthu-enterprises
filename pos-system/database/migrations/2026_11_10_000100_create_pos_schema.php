@@ -73,12 +73,15 @@ return new class extends Migration
             $t->index(['is_active', 'name'], 'products_grid_all_idx');
             $t->index('name');
         });
-        DB::statement('ALTER TABLE '.px('products').' ADD FULLTEXT '.px('products_ft').' (name, code, barcode)');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE '.px('products').' ADD FULLTEXT '.px('products_ft').' (name, code, barcode)');
+        }
 
         Schema::create('product_stocks', function (Blueprint $t) {
             $t->foreignId('branch_id')->constrained('branches')->cascadeOnDelete();
             $t->foreignId('product_id')->constrained('products')->cascadeOnDelete();
             $t->decimal('qty', 14, 3)->default(0);
+            $t->decimal('unit_cost', 12, 4)->nullable();
             $t->timestamp('updated_at')->nullable();
             $t->primary(['branch_id', 'product_id']);
             $t->index(['branch_id', 'qty']);

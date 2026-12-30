@@ -12,6 +12,7 @@ use App\Services\Units;
 use App\Services\ProductSearch;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -64,18 +65,90 @@ class ProductController extends Controller
         ]);
     }
 
-    public function create()
+    public function beginInvoiceProduct(Request $request)
     {
-        return view('products.form', $this->formData(new Product(['is_active' => true, 'unit' => 'pcs', 'price_mode' => 'percent'])));
+        $data = $request->validate([
+            'row' => 'required|integer|min:0|max:199',
+            'name' => 'nullable|string|max:200',
+            'unit' => 'nullable|string|max:32',
+            'barcode' => 'nullable|string|max:64',
+            'cost' => 'nullable|numeric|min:0',
+        ]);
+        $token = (string) \Illuminate\Support\Str::uuid();
+        $request->session()->put('invoice_product', [
+            'token' => $token, 'user' => $request->user()->id, 'branch' => app('currentBranch')->id,
+            'expires' => time() + 1800, 'row' => (int) $data['row'],
+            'prefill' => [
+                'invoice_name' => mb_substr($data['name'] ?? '', 0, 150),
+                'invoice_unit' => mb_substr($data['unit'] ?? '', 0, 15),
+                'invoice_barcode' => $data['barcode'] ?? null,
+                'invoice_cost' => $data['cost'] ?? null,
+            ],
+        ]);
+
+        return response()->json(['token' => $token]);
+    }
+
+    private function registrationContext(Request $request): ?array
+    {
+        if (! $request->hasAny(['invoice_handoff_token', 'invoice_row_index']) && ! $request->routeIs('products.invoice-store')) {
+            return null;
+        }
+        $context = $request->session()->get('invoice_product');
+        abort_unless($context && ! isset($context['id']) && $context['expires'] >= time()
+            && $context['token'] === $request->input('invoice_handoff_token')
+            && $context['user'] === $request->user()->id && $context['branch'] === app('currentBranch')->id
+            && (! $request->isMethod('post') || ($request->routeIs('products.invoice-store')
+                && (string) $context['row'] === $request->input('invoice_row_index'))),
+            409, 'This Item Master handoff has expired or was already used. Return to the invoice.');
+
+        return $context;
+    }
+
+    public function create(Request $request)
+    {
+        $context = $this->registrationContext($request);
+        $prefill = $context['prefill'] ?? $request->validate([
+            'invoice_name' => 'nullable|string|max:150',
+            'invoice_unit' => 'nullable|string|max:15',
+            'invoice_cost' => 'nullable|numeric|min:0',
+            'invoice_sell' => 'nullable|numeric|min:0',
+            'invoice_barcode' => 'nullable|string|max:64',
+        ]);
+        $product = new Product([
+            'is_active' => true,
+            'unit' => ($prefill['invoice_unit'] ?? '') ?: 'pcs',
+            'price_mode' => 'percent',
+            'barcode' => $prefill['invoice_barcode'] ?? null,
+            'name' => $prefill['invoice_name'] ?? null,
+            'cost_price' => $prefill['invoice_cost'] ?? null,
+            'sell_price' => $prefill['invoice_sell'] ?? null,
+        ]);
+
+        return view('products.form', $this->formData($product) + [
+            'invoiceHandoffToken' => $context['token'] ?? null,
+            'invoiceRowIndex' => $context['row'] ?? null,
+        ]);
     }
 
     public function store(Request $request)
     {
+        $context = $this->registrationContext($request);
+        if ($context) {
+            $request->merge(['opening_stock' => 0, 'auto_code' => 1, 'code' => null]);
+        }
         $data = $this->validated($request);
         $units = $this->validatedUnits($request, $data['unit']);
         $opening = (float) $request->input('opening_stock', 0);
-
-        DB::transaction(function () use ($data, $units, $opening, $request) {
+        $product = null;
+        DB::transaction(function () use (&$data, &$units, &$opening, &$request, &$product, $context) {
+            if ($context) {
+                // Serialize scanner registrations sharing a generated code prefix.
+                Category::whereKey($data['category_id'])->lockForUpdate()->firstOrFail();
+                if (Product::where(collect($data)->only(['name', 'sub_category_id', 'brand_id', 'unit'])->all())->exists()) {
+                    throw ValidationException::withMessages(['name' => 'This item already exists. Return to the invoice and select it.']);
+                }
+            }
             if ($request->boolean('auto_code')) {
                 $data['code'] = $this->generateCode($data);
             }
@@ -86,7 +159,18 @@ class ProductController extends Controller
             }
         });
 
-        return redirect()->route('products.index')->with('ok', 'Item created.');
+        if ($context) {
+            $request->session()->put('invoice_product.id', $product->id);
+            return redirect()->route('purchases.index', [
+                'scanner' => 1,
+                'invoice_review' => $context['token'],
+            ])->with('ok', 'Item created. Returning to invoice review.');
+        }
+
+        return redirect()->route('products.index', [
+            'invoice_product_created' => $product->code,
+            'invoice_product_created_name' => $product->name,
+        ])->with('ok', 'Item created.');
     }
 
     public function edit(Product $product)

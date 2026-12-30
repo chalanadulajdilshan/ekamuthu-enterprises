@@ -1,0 +1,85 @@
+{
+  "supplier": {
+    "name": "Example Hardware Supply",
+    "code": "SYN-SUP-01",
+    "address": null,
+    "phone": null,
+    "email": null,
+    "vat_number": null,
+    "tax_id": null
+  },
+  "invoice": {
+    "number": "SYN-INV-002",
+    "date": "2025-01-15",
+    "date_raw": "15 January 2025",
+    "due_date": "2025-01-29",
+    "due_date_raw": "29 January 2025",
+    "reference_number": null,
+    "purchase_order_number": null,
+    "delivery_note_number": null,
+    "currency": "LKR",
+    "currency_raw": "LKR",
+    "payment_terms": "30 days credit"
+  },
+  "customer": {
+    "name": null,
+    "code": null,
+    "address": null,
+    "phone": null,
+    "email": null
+  },
+  "items": [
+    {
+      "row_number": 1,
+      "source_page": 1,
+      "product_code": "SYN-VISION-01",
+      "barcode": null,
+      "description": "Synthetic invoice item 1",
+      "brand": "Sample Brand",
+      "unit": "can",
+      "package_size": null,
+      "source_text": "SYN-VISION-01 Synthetic invoice item 1",
+      "quantity": 6,
+      "unit_price": 145.0,
+      "discount_percentage": null,
+      "discount_amount": null,
+      "tax_percentage": null,
+      "tax_amount": null,
+      "line_total": 870.0,
+      "gross_unit_price": null,
+      "net_unit_price": null,
+      "gross_line_total": null,
+      "net_line_total": null,
+      "requires_review": false
+    }
+  ],
+  "financials": {
+    "subtotal": 870.0,
+    "discount": 0.0,
+    "total_discount": null,
+    "line_discounts": null,
+    "vat": 0.0,
+    "other_tax": null,
+    "delivery": 0,
+    "additional_charges": null,
+    "rounding": null,
+    "grand_total": 870.0,
+    "handwritten_total": null,
+    "handwritten_discount": null,
+    "subtotal_label": "Subtotal",
+    "discount_label": "Discount",
+    "grand_total_label": "Grand total"
+  },
+  "payment": {
+    "method": "credit",
+    "amount_paid": 0.0,
+    "outstanding_balance": 870.0,
+    "credit_days": 30
+  },
+  "processed_pages": [
+    1
+  ],
+  "unreadable_pages": [],
+  "warnings": [],
+  "unreadable_fields": []
+}

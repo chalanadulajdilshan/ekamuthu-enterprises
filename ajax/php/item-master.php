@@ -740,68 +740,17 @@ if (isset($_POST['action']) && $_POST['action'] === 'get_by_code') {
 
 // Create a new item
 if (isset($_POST['create'])) {
-
-    $ITEM = new ItemMaster(NULL); // Create a new ItemMaster object
-
-    // Set item details
-    $ITEM->code = $_POST['code'];
-    $ITEM->name = $_POST['name'];
-
-    // Check for duplicate item name
-    if (ItemMaster::isNameDuplicate($_POST['name'])) {
-        $result = [
-            "status" => 'error',
-            "message" => 'Item name already exists'
-        ];
-        echo json_encode($result);
-        exit();
+    try {
+        if (!(new User(null))->authenticate()) {
+            throw new InvalidArgumentException('Sign in before registering items.');
+        }
+        $id = ItemMaster::register($_POST, (int)$_SESSION['id']);
+        echo json_encode(['status' => 'success', 'id' => $id]);
+    } catch (Throwable $error) {
+        echo json_encode(['status' => 'error', 'message' => $error instanceof InvalidArgumentException
+            ? $error->getMessage() : 'Could not register the item. Refresh the catalog and retry.']);
     }
-
-    $ITEM->brand = $_POST['brand'];
-    $ITEM->size = $_POST['size'];
-    $ITEM->pattern = $_POST['pattern'];
-    $ITEM->group = $_POST['group'];
-    $ITEM->category = $_POST['category'];
-    $ITEM->list_price = $_POST['list_price'];
-    $ITEM->invoice_price = $_POST['invoice_price'];
-    $ITEM->re_order_level = $_POST['re_order_level'];
-    $ITEM->re_order_qty = $_POST['re_order_qty'];
-    $ITEM->stock_type = $_POST['stock_type'];
-    $ITEM->note = $_POST['note'];
-    $ITEM->discount = $_POST['discount'];
-    $ITEM->is_active = isset($_POST['is_active']) ? 1 : 0; //  
-
-    // Attempt to create the item
-    $res = $ITEM->create();
-
-
-    //audit log
-    $AUDIT_LOG = new AuditLog(NUll);
-    $AUDIT_LOG->ref_id = $res;
-    $AUDIT_LOG->ref_code = $_POST['code'];
-    $AUDIT_LOG->action = 'CREATE';
-    $AUDIT_LOG->description = 'CREATE ITEM NO #' . $_POST['code'];
-    $AUDIT_LOG->user_id = $_SESSION['id'];
-    $AUDIT_LOG->created_at = date("Y-m-d H:i:s");
-    $AUDIT_LOG->create();
-
-    $DOCUMENT_TRACKING = new DocumentTracking(null);
-    $DOCUMENT_TRACKING->incrementDocumentId('item');
-
-
-    if ($res) {
-        $result = [
-            "status" => 'success'
-        ];
-        echo json_encode($result);
-        exit();
-    } else {
-        $result = [
-            "status" => 'error'
-        ];
-        echo json_encode($result);
-        exit();
-    }
+    exit;
 }
 
 // Update item details

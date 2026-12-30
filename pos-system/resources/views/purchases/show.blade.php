@@ -32,7 +32,7 @@
             <tr>
                 <td>{{ $i + 1 }}</td><td>{{ $it->product->code }}</td><td>{{ $it->product->name }}</td>
                 <td class="num">{{ qty($it->qty) }} {{ $it->unit ?: $it->product->unit }}@if ($it->unit_factor != 1)<br><small class="muted">= {{ qty($it->qty * $it->unit_factor) }} {{ $it->product->unit }}</small>@endif</td>
-                <td class="num">{{ money($it->unit_cost) }}</td>
+                <td class="num">{{ round($it->unit_cost, 2) == $it->unit_cost ? money($it->unit_cost) : rtrim(number_format($it->unit_cost, 4), '0') }}</td>
                 <td class="num">{{ money($it->line_total) }}</td>
             </tr>
         @endforeach

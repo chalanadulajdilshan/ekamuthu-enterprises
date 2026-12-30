@@ -1,4 +1,41 @@
 jQuery(document).ready(function () {
+    const companyArnImport = window.companyArnScannerImport && window.companyArnScannerImport.invoice
+        ? window.companyArnScannerImport : null;
+    let pendingScannerLineIndex = null;
+    const scannerAddedLines = new Set();
+
+    function escapeArnText(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+        })[character]);
+    }
+
+    function applyPendingScannerLine() {
+        if (!companyArnImport || pendingScannerLineIndex === null) return;
+
+        const line = companyArnImport.invoice.items[pendingScannerLineIndex];
+        const existingDiscount = ['#dis_1', '#dis_2', '#dis_3', '#dis_4', '#dis_5', '#dis_6', '#dis_7', '#dis_8']
+            .some((selector) => (parseFloat($(selector).val()) || 0) !== 0);
+        if (existingDiscount) {
+            pendingScannerLineIndex = null;
+            return swal({
+                title: 'Company discount needs review',
+                text: 'The selected company item has configured discounts. No scanner discount mapping is approved; resolve this with the company before adding the line.',
+                type: 'error',
+                showConfirmButton: true
+            });
+        }
+
+        $('#rec_quantity').val(line.quantity);
+        $('#list_price').val(line.gross_unit_price || line.unit_price);
+        $('#dis_1').val(0);
+        $('#dis_2').val(line.discount_percentage || 0);
+        $('#dis_3,#dis_4,#dis_5,#dis_6,#dis_7,#dis_8').val(0);
+        $('#actual_cost').val(line.unit_price);
+        calculatePayment(true);
+        $('#scannerArnLineStatus-' + pendingScannerLineIndex).text('Company item selected. Review the cost and press Add.');
+    }
+
 
     function toggleRecQtyNegative(enable) {
         const $input = $('#rec_quantity');
@@ -157,7 +194,10 @@ jQuery(document).ready(function () {
 
 
     $('#datatable tbody').on('click', 'tr', function () {
-        const data = table.row(this).data();
+        selectCompanyProduct(table.row(this).data());
+    });
+
+    function selectCompanyProduct(data) {
         if (!data) return;
 
 
@@ -178,6 +218,7 @@ jQuery(document).ready(function () {
             }
         });
 
+        if (data.brand_id) $('#brand').val(data.brand_id);
         // Get the selected brand ID after setting it
         const brandId = $('#brand').val();
         const categoryId = $('#category').val();    
@@ -202,6 +243,7 @@ jQuery(document).ready(function () {
                     $('#dis_8').val(discount_03);
                     
                     calculatePayment();
+                    applyPendingScannerLine();
                 },
                 error: function (xhr, status, error) {
                     console.error('Failed to load brand discount. Status:', status, 'Error:', error);
@@ -220,13 +262,12 @@ jQuery(document).ready(function () {
             $('#dis_7').val(0);
             $('#dis_8').val(0);
             calculatePayment();
+            applyPendingScannerLine();
         }
 
         setTimeout(() => $('#itemQty').focus(), 200);
         $('#main_item_master').modal('hide');
-        
-    });
-
+    }
 
     $('#payment_type').change(function () {
         const paymentType = $(this).val();
@@ -371,6 +412,16 @@ jQuery(document).ready(function () {
 
 
     $('#addItemBtn').on('click', function () {
+        const scannerLineIndex = pendingScannerLineIndex;
+        if (companyArnImport && scannerLineIndex === null) {
+            return swal({
+                title: "Select an imported invoice line",
+                text: "Scanner handoff only allows the reviewed invoice lines to be added.",
+                type: "error",
+                showConfirmButton: true
+            });
+        }
+
         const item_id = $('#item_id').val();
         const code = $('#itemCode').val();
         const recQty = parseFloat($('#rec_quantity').val()) || 0;
@@ -433,13 +484,27 @@ jQuery(document).ready(function () {
             return;
         }
 
+        if (companyArnImport) {
+            const sourceLine = companyArnImport.invoice.items[scannerLineIndex];
+            const confirmed = $('#companyArnUnitConfirm-' + scannerLineIndex).is(':checked');
+            if (!confirmed || Number(item_id) !== sourceLine.company_item_id || recQty !== Number(sourceLine.quantity)
+                || Math.round(actualCost * 100) !== Math.round(Number(sourceLine.unit_price) * 100)) {
+                return swal({
+                    title: "Confirm the reviewed line",
+                    text: "Confirm its company stock unit and keep the reviewed quantity and invoice cost unchanged.",
+                    type: "error",
+                    showConfirmButton: true
+                });
+            }
+        }
+
         $('#noDataRow').remove();
 
 
 
         const newRow = `
-        <tr data-item-id="${item_id}">
-            <td>${code}</td>
+        <tr data-item-id="${item_id}" ${companyArnImport ? `data-scanner-line-index="${scannerLineIndex}"` : ''}>
+            <td>${escapeArnText(code)}</td>
             <td><input type="number" name="items[][order_qty]" class="form-control form-control-sm" readonly></td>
             <td><input type="number" name="items[][rec_qty]" class="form-control form-control-sm" value="${recQty}" readonly></td>
             <td><input type="number" name="items[][list_price]" class="form-control form-control-sm" value="${listPrice.toFixed(2)}" readonly></td>
@@ -466,6 +531,13 @@ jQuery(document).ready(function () {
 
 
         $('#itemTableBody').append(newRow);
+        if (companyArnImport) {
+            scannerAddedLines.add(scannerLineIndex);
+            $('#companyArnUnitConfirm-' + scannerLineIndex).prop('disabled', true);
+            $('#scannerArnLineStatus-' + scannerLineIndex).text('Added to ARN.');
+            $('.company-arn-use-line[data-index="' + scannerLineIndex + '"]').prop('disabled', true);
+            pendingScannerLineIndex = null;
+        }
 
         // Update totals
         // Update totals manually
@@ -493,6 +565,12 @@ jQuery(document).ready(function () {
 
     $(document).on('click', '.deleteRowBtn', function () {
         const $row = $(this).closest('tr');// Remove row
+        if (companyArnImport && $row.is('[data-scanner-line-index]')) {
+            const index = Number($row.attr('data-scanner-line-index'));
+            scannerAddedLines.delete(index);
+            $('#companyArnUnitConfirm-' + index).prop('disabled', false).prop('checked', false);
+            $('#scannerArnLineStatus-' + index).text('Not added');
+        }
         $row.remove();
 
         // If no rows left → show "no items" row
@@ -735,7 +813,12 @@ jQuery(document).ready(function () {
             const orderQty = parseFloat($(this).find('[name*="[order_qty]"]').val()) || 0;
             const total = parseFloat($(this).find('[name*="[unit_total]"]').val()) || 0;
 
-            totalDiscount += dis2 + dis3 + dis4 + dis5 + dis6 + dis7 + dis8;
+            if (companyArnImport) {
+                const gross = Number($(this).find('[name*="[list_price]"]').val()) || 0;
+                totalDiscount += Math.round((gross * recQty - total) * 100) / 100;
+            } else {
+                totalDiscount += dis2 + dis3 + dis4 + dis5 + dis6 + dis7 + dis8;
+            }
             totalVAT += vat;
             totalReceivedQty += recQty;
             totalOrderQty += orderQty;
@@ -910,13 +993,42 @@ jQuery(document).ready(function () {
             });
         }
 
+        if (companyArnImport) {
+            const expectedIndexes = companyArnImport.invoice.items.map((_, index) => index);
+            if (scannerAddedLines.size !== expectedIndexes.length
+                || expectedIndexes.some((index) => !scannerAddedLines.has(index))) {
+                return swal({
+                    title: "Invoice lines incomplete",
+                    text: "Add every reviewed invoice line using a company Item Master product.",
+                    type: "error",
+                    showConfirmButton: true
+                });
+            }
+            if ($('#payment_type').val() !== '2') {
+                return swal({
+                    title: "Payment remains separate",
+                    text: "Choose Credit. The scanner integration does not create supplier payments.",
+                    type: "error",
+                    showConfirmButton: true
+                });
+            }
+            if (!$('#category').val() || !$('#delivery_date').val().trim()) {
+                return swal({
+                    title: "Required company fields",
+                    text: "Select the ARN category and enter the actual delivery date before saving.",
+                    type: "error",
+                    showConfirmButton: true
+                });
+            }
+        }
+
         // Check if bl_no already exists (skip for Company ARN Adjust)
         let blNoExists = false;
         if (!$('#company_arn_adjust').is(':checked') && blNo) {
             $.ajax({
                 url: "ajax/php/arn-master.php",
                 type: "POST",
-                data: { check_bl_no: blNo },
+                data: { check_bl_no: blNo, supplier_id: $('#supplier_id').val() },
                 async: false,
                 success: function (response) {
                     if (response.status === 'exists') {
@@ -1011,6 +1123,8 @@ jQuery(document).ready(function () {
             items.push({
                 item_id: itemId,
                 code: $(cols[0]).text().trim(),
+                scanner_line_index: $row.attr('data-scanner-line-index') === undefined
+                    ? null : Number($row.attr('data-scanner-line-index')),
                 order_qty: parseFloat($(cols[1]).find("input").val()) || 0,
                 rec_qty: parseFloat($(cols[2]).find("input").val()) || 0,
                 list_price: parseFloat($(cols[3]).find("input").val()) || 0,
@@ -1051,7 +1165,7 @@ jQuery(document).ready(function () {
             brand: $('#brand').val(),
             category: $('#category').val(),
             order_by: $('#order_by').val(),
-            credit_note_amount: $('#credit_note_amount').val(),
+            credit_note_amount: $('#credit_note_amount').val() || '0.00',
             delivery_date: $('#delivery_date').val(),
             purchase_type: $('#purchase_type').val(),
             country: $('#country').val(),
@@ -1070,10 +1184,17 @@ jQuery(document).ready(function () {
             total_order_qty: parseFloat($('#total_order_qty').val()) || 0,
             payment_type: isCompanyArnAdjust ? '' : $('#payment_type').val(), // No payment type for company ARN adjust
             company_arn_adjust: isCompanyArnAdjust,
+            scanner_import_nonce: companyArnImport ? companyArnImport.nonce : null,
+            scanner_expected_total: companyArnImport ? companyArnImport.invoice.grand_total : null,
+            scanner_unit_confirmations: companyArnImport ? [...scannerAddedLines].sort((a, b) => a - b) : [],
             supplier_code: $('#supplier_code').val(), // Include modified supplier code
             supplier_name: $('#supplier_name').val(), // Include modified supplier name
             items: items
         };
+        if (companyArnImport && !window.confirm(
+            'Post invoice ' + payload.bl_no + ' for LKR ' + payload.total_arn.toFixed(2)
+            + '? This increases stock and supplier outstanding.'
+        )) return;
     
         $.ajax({
             url: "ajax/php/arn-master.php",
@@ -1439,6 +1560,57 @@ jQuery(document).ready(function () {
     $modal.modal("show");
   });
 
+  if (companyArnImport) {
+    $('#new').trigger('click');
+    $('#bl_no').val(companyArnImport.invoice.number);
+    $('#invoice_date').val(companyArnImport.invoice.date || '');
+    $('#payment_type').val('2').trigger('change');
+
+    const invoice = companyArnImport.invoice;
+    const supplierHint = [invoice.supplier_name, invoice.supplier_code, invoice.supplier_address]
+      .filter(Boolean).map(escapeArnText).join(' · ');
+    $('#companyArnImportSummary').html(
+      `<div>Invoice <strong>${escapeArnText(invoice.number)}</strong> · ${escapeArnText(invoice.currency)} ${escapeArnText(invoice.grand_total)}</div>`
+      + `<div>Supplier hint (not a company supplier match): ${supplierHint || 'not provided'}</div>`
+    );
+    $('#companyArnImportLines').html(invoice.items.map((line, index) => {
+      const sourceCode = line.source_code
+        ? `<div>Printed supplier code (reference only): ${escapeArnText(line.source_code)}</div>` : '';
+      return `<div class="border rounded p-2 mb-2" data-company-arn-line="${index}">
+        <div><strong>Line ${index + 1}</strong> · ${escapeArnText(line.description || 'No description extracted')}</div>
+        ${sourceCode}
+        <div>Company #${escapeArnText(line.company_item_id)} ? ${escapeArnText(line.product?.code)} ? ${escapeArnText(line.product?.name)}</div>
+        ${line.printed_unit ? '<div>Printed: ' + escapeArnText(line.printed_quantity) + ' ' + escapeArnText(line.printed_unit) + '</div>' : ''}
+        <div>Qty ${escapeArnText(line.quantity)} ${escapeArnText(line.unit || '(unit not stated)')} · Unit cost ${escapeArnText(line.unit_price)} · Line total ${escapeArnText(line.line_total)}</div>
+        <label class="d-block mt-1"><input type="checkbox" id="companyArnUnitConfirm-${index}">
+          I verified the received quantity and stock unit against the invoice.</label>
+        <button type="button" class="btn btn-sm btn-info company-arn-use-line" data-index="${index}" disabled>Use mapped product</button>
+        <span class="ms-2" id="scannerArnLineStatus-${index}">Not added</span>
+      </div>`;
+    }).join(''));
+    $('#companyArnImportPanel').removeClass('d-none');
+
+    $('#companyArnImportLines').on('change', '[id^="companyArnUnitConfirm-"]', function () {
+      const index = Number(this.id.replace('companyArnUnitConfirm-', ''));
+      $('.company-arn-use-line[data-index="' + index + '"]').prop('disabled', !this.checked);
+    });
+
+    $('#companyArnImportLines').on('click', '.company-arn-use-line', function () {
+      const index = Number($(this).data('index'));
+      if (!$('#companyArnUnitConfirm-' + index).is(':checked')) return;
+      if (pendingScannerLineIndex !== null) {
+        return swal({
+          title: "Finish the current line",
+          text: "Add the selected company product before choosing another invoice line.",
+          type: "error",
+          showConfirmButton: true
+        });
+      }
+
+      pendingScannerLineIndex = index;
+      selectCompanyProduct(invoice.items[index].product);
+    });
+  }
 
 
 

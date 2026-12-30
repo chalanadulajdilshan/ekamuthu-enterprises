@@ -1,0 +1,89 @@
+{
+  "processed_pages": [
+    1
+  ],
+  "headings": [
+    "Code",
+    "Description",
+    "Qty",
+    "Unit",
+    "Gross unit",
+    "Gross line",
+    "Disc %",
+    "Discount amt",
+    "Net unit",
+    "Net line"
+  ],
+  "rows": [
+    [
+      "0007",
+      "Synthetic transcription item 1",
+      "2",
+      "PCS",
+      "125.00",
+      "250.00",
+      "55%",
+      "137.50",
+      "56.25",
+      "112.50"
+    ],
+    [
+      "SYN-TRANS-02",
+      "Synthetic transcription item 2",
+      "2",
+      "PCS",
+      "75.00",
+      "150.00",
+      "55%",
+      "82.50",
+      "33.75",
+      "67.50"
+    ],
+    [
+      "SYN-TRANS-03",
+      "Synthetic transcription item 3",
+      "25",
+      "PCS",
+      "18.00",
+      "450.00",
+      "35%",
+      "157.50",
+      "11.70",
+      "292.50"
+    ]
+  ],
+  "summary": [
+    {
+      "label": "Subtotal",
+      "amount": "LKR 850.00",
+      "handwritten": false
+    },
+    {
+      "label": "Total line discount",
+      "amount": "LKR 377.50",
+      "handwritten": false
+    },
+    {
+      "label": "Invoice-level discount",
+      "amount": "LKR 0.00",
+      "handwritten": false
+    },
+    {
+      "label": "Tax",
+      "amount": "LKR 0.00",
+      "handwritten": false
+    },
+    {
+      "label": "Additional charges",
+      "amount": "LKR 0.00",
+      "handwritten": false
+    },
+    {
+      "label": "Grand Total",
+      "amount": "LKR 472.50",
+      "handwritten": false
+    }
+  ],
+  "annotations": [],
+  "warnings": []
+}

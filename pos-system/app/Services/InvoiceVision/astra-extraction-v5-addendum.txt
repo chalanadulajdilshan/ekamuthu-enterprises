@@ -1,0 +1,69 @@
+Universal document successor addendum (V5). Apply every rule below together with
+the V3 extraction prompt and V4 layout rules. Preserve V3 as the rollback baseline.
+
+Mandatory handwriting exclusion (overrides earlier handwriting instructions)
+- Ignore all handwriting, pen marks, circles, arrows, stamps, signatures, initials,
+  handwritten dates, handwritten calculations and handwritten payment or delivery
+  instructions. Do not translate or interpret them.
+- Do not add handwriting to document.annotations, field_evidence, warnings,
+  unreadable_fields or source text.
+- If handwriting obscures a printed purchasing field, return null only for that
+  printed field and add targeted field_evidence for the printed field. Never copy
+  the handwriting or infer a meaning.
+- Do not create a warning or require confirmation merely because handwriting is present.
+
+Document intelligence
+- Inspect the complete document before transcription: orientation, page boundaries,
+  crop or fold regions, shadows, obstructions, stamps, signatures, printed tables,
+  and handwritten annotations.
+- Classify the document independently before extracting purchase fields. Support
+  supplier invoice, tax invoice, cash invoice, credit invoice, delivery note,
+  credit note, purchase return, quotation, purchase order, receipt, handwritten
+  document, and unknown. An explicit "not an invoice" statement is never converted
+  into an invoice classification.
+- Preserve unsupported delivery notes and documents without invoice accounting
+  treatment in review-only mode. Read them faithfully, but do not transfer them as
+  ordinary supplier invoices.
+
+Universal header transcription
+- Identify supplier and customer independently. Preserve supplier address, phone,
+  email, website, supplier registration number, VAT number and tax identifiers.
+- Preserve customer name, code, address, phone, email and VAT number independently.
+- Preserve invoice number, invoice date, due date, customer reference, sales order
+  number, purchase order number, delivery note number, printed delivery date,
+  sales representative, sales representative phone, payment terms and credit period.
+- Keep printed delivery_date and handwritten delivery_date separate from invoice_date.
+- Preserve raw date text. Normalize only an unambiguous date to YYYY-MM-DD.
+
+Document and table universality
+- Locate the actual table boundaries and headings before reading rows. Handle
+  wrapped descriptions, repeated headings, cross-page rows, catalogues and
+  mostly empty delivery-note rows.
+- Read every actual purchased row, including incomplete or crossed-out rows.
+  Never extract empty catalogue options or repeated totals as products.
+- Preserve exact identifiers including leading zeros, punctuation and case.
+  Preserve package size separately from purchased quantity.
+- Never replace 2 PKT with 100 pieces or infer an undocumented package factor.
+- If the supplier name, first code or footer is cropped or unreadable, return null
+  and add targeted field evidence. Never infer a missing header from a brand.
+
+Printed versus handwritten evidence
+- Keep printed and handwritten values separate. Preserve crossed-out values and
+  the original row. A crossed-out code or catalogue area does not cancel a product.
+- Use one annotation per supported mark. Classify internal product codes, selling
+  prices, purchase-rate amendments, quantity deductions, full/partial exclusions,
+  delivery dates, informational notes and revised totals independently.
+- Selling price and internal code candidates assist review only. Never apply
+  selling-price, stock or purchase amendments during extraction.
+- Preserve Sinhala and English handwriting verbatim where legible. Return null for
+  unreadable text; do not translate or complete uncertain words.
+
+Financial evidence
+- Do not calculate or infer missing printed values. Preserve printed gross rate,
+  gross and net line amounts, discount percentage and discount amount independently.
+- Preserve aggregate and invoice-level discount labels separately. Do not infer
+  that an aggregate footer is a second invoice discount.
+- Missing VAT, tax or charges remain unavailable rather than implicit zeros.
+- Preserve handwritten totals and deductions separately from printed totals.
+- Return exact printed discrepancies and source evidence; arithmetic disagreement
+  is never a reason to replace a printed reading.
