@@ -74,6 +74,24 @@ jobs:
         working-directory: pos-system
         run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress
 
+      # Purchases pages load their JS through @vite. public/build is git-ignored, so without
+      # this build there is no manifest.json on the server and those pages return a 500.
+      - name: 🟢 Setup Node
+        if: steps.pos.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: pos-system/package-lock.json
+
+      - name: 🧱 Build POS front-end assets
+        if: steps.pos.outputs.ready == 'true'
+        working-directory: pos-system
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -s public/build/manifest.json
+
       - name: ⚙️ Write POS .env and runtime folders
         if: steps.pos.outputs.ready == 'true'
         working-directory: pos-system
