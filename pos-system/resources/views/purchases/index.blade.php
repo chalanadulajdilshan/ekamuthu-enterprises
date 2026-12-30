@@ -264,13 +264,13 @@
                             @if ($visionAvailable)
                                 AI Vision sends the selected invoice image to {{ $visionName }} only after explicit consent.
                             @elseif ($openAiUnavailable)
-                                AI Vision is unavailable because its server-side credential is not configured. Local OCR and manual entry remain available.
+                                AI Vision is unavailable because OPENAI_API_KEY is not configured in the server environment. Local OCR and manual entry remain available.
                             @elseif ($normalModeRequested && !$normalModelSupported)
                                 Normal paid mode requires the configured OpenAI Astra model for request and spending safeguards. Local OCR and manual entry remain available.
                             @elseif ($finalTestRequested)
                                 The historical single-request test mode is configured but unavailable. Normal AI mode remains disabled; local OCR and manual entry remain available.
                             @else
-                                AI Vision is disabled until normal paid mode is explicitly enabled in the local server configuration. Local OCR and manual entry remain available.
+                                AI Vision is unavailable because paid extraction is disabled in the server configuration. Enable INVOICE_AI_ENABLED, INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS and INVOICE_AI_NORMAL_MODE_ENABLED; production also requires an OpenAI Astra model and OPENAI_API_KEY. Local OCR and manual entry remain available.
                             @endif
                         </p>
                     </fieldset>
