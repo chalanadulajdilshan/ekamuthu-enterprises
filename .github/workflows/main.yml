@@ -96,6 +96,7 @@ jobs:
         if: steps.pos.outputs.ready == 'true'
         working-directory: pos-system
         env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           APP_KEY: ${{ secrets.POS_APP_KEY }}
           DB_DATABASE: ${{ secrets.POS_DB_DATABASE }}
           DB_USERNAME: ${{ secrets.POS_DB_USERNAME }}
@@ -141,6 +142,7 @@ jobs:
             echo 'INVOICE_AI_ALLOW_EXTERNAL_DOCUMENTS=true'
             echo 'INVOICE_AI_NORMAL_MODE_ENABLED=true'
             echo 'INVOICE_AI_PROVIDER=openai'
+            printf "OPENAI_API_KEY='%s'\n" "$OPENAI_API_KEY"
             echo 'OPENAI_INVOICE_MODEL=gpt-6.3-astra'
             echo 'OPENAI_INVOICE_BUDGET_USD=4.00'
             echo 'OPENAI_INVOICE_MAX_PRIMARY_ATTEMPTS=1'
