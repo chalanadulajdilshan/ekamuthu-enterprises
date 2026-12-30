@@ -146,7 +146,7 @@ jobs:
             echo 'OPENAI_INVOICE_MODEL=gpt-6.3-astra'
             echo 'OPENAI_INVOICE_BUDGET_USD=4.00'
             echo 'OPENAI_INVOICE_MAX_PRIMARY_ATTEMPTS=1'
-            echo 'INVOICE_AI_NORMAL_REQUEST_BUDGET=1'
+            echo 'INVOICE_AI_NORMAL_REQUEST_BUDGET=3'
             echo 'OPENAI_INVOICE_MAX_VERIFICATIONS=0'
             echo 'INVOICE_AI_MAX_RETRIES=0'
             # OPENAI_API_KEY must be supplied by the persistent hosting environment, not FTP.
